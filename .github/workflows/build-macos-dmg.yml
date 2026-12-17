@@ -7,15 +7,24 @@ on:
       - 'macos-v*'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: build-macos-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-macos-dmg:
     runs-on: macos-latest
     timeout-minutes: 45
+    env:
+      ZENITH_SKIP_ANDROID: "true"
+      ANDROID_HOME: ""
+      ANDROID_SDK_ROOT: ""
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          lfs: true
 
       - name: Setup JDK 21
         uses: actions/setup-java@v4
@@ -25,8 +34,10 @@ jobs:
 
       - name: Generate macOS .icns icon from zenith-icon.png
         run: |
+          set -e
           ICON_PNG="desktopOriginal/src/main/resources/zenith-icon.png"
           ICONSET="/tmp/ZenithIcon.iconset"
+          rm -rf "$ICONSET"
           mkdir -p "$ICONSET"
           sips -z 16 16     "$ICON_PNG" --out "$ICONSET/icon_16x16.png"
           sips -z 32 32     "$ICON_PNG" --out "$ICONSET/icon_16x16@2x.png"
@@ -35,7 +46,7 @@ jobs:
           sips -z 128 128   "$ICON_PNG" --out "$ICONSET/icon_128x128.png"
           sips -z 256 256   "$ICON_PNG" --out "$ICONSET/icon_128x128@2x.png"
           sips -z 256 256   "$ICON_PNG" --out "$ICONSET/icon_256x256.png"
-          cp "$ICON_PNG" "$ICONSET/icon_256x256@2x.png" 2>/dev/null || sips -z 512 512 "$ICON_PNG" --out "$ICONSET/icon_256x256@2x.png"
+          sips -z 512 512   "$ICON_PNG" --out "$ICONSET/icon_256x256@2x.png"
           iconutil -c icns "$ICONSET" -o "desktopOriginal/src/main/resources/zenith-icon.icns"
 
       - name: Setup Gradle
@@ -44,18 +55,32 @@ jobs:
       - name: Build macOS .dmg and .app
         run: |
           chmod +x gradlew
-          ./gradlew :desktopOriginal:packageDmg :desktopOriginal:createDistributable --no-daemon -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8"
+          ./gradlew :desktopOriginal:packageDmg :desktopOriginal:createDistributable --no-daemon -PskipAndroid=true
 
       - name: Prepare macOS Bundle (DMG + Audio Engine)
         run: |
+          set -e
+          shopt -s nullglob
           mkdir -p macos-bundle/pc-audio-engine
-          cp desktopOriginal/build/compose/binaries/main/dmg/*.dmg macos-bundle/
+          DMG_FILES=(desktopOriginal/build/compose/binaries/main/dmg/*.dmg)
+          if [ ${#DMG_FILES[@]} -gt 0 ]; then
+            cp "${DMG_FILES[0]}" macos-bundle/
+            cp "${DMG_FILES[0]}" "ZenithOriginal-macOS.dmg"
+          fi
           cp -R desktopOriginal/build/compose/binaries/main/app/ZenithOriginal.app macos-bundle/
           cp pc-audio-engine/engine.py pc-audio-engine/requirements.txt macos-bundle/pc-audio-engine/
           if [ -f pc-audio-engine/run_mac.sh ]; then
             cp pc-audio-engine/run_mac.sh macos-bundle/pc-audio-engine/
             chmod +x macos-bundle/pc-audio-engine/run_mac.sh
           fi
+          if [ -f run_zenith_mac.sh ]; then
+            cp run_zenith_mac.sh macos-bundle/
+            chmod +x macos-bundle/run_zenith_mac.sh
+          fi
+          if [ -f README_MAC.md ]; then
+            cp README_MAC.md macos-bundle/
+          fi
+          ditto -c -k --sequesterRsrc --keepParent macos-bundle ZenithOriginal-macOS.zip
 
       - name: Upload macOS DMG Artifact
         uses: actions/upload-artifact@v4
@@ -63,3 +88,14 @@ jobs:
           name: ZenithOriginal-macOS-DMG
           path: macos-bundle/
           retention-days: 30
+
+      - name: Publish to GitHub Release (desktop-latest)
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --title "Zenith Desktop (Latest)" --notes "Automated desktop builds for Windows and macOS." --latest
+          if [ -f "ZenithOriginal-macOS.dmg" ]; then
+            gh release upload desktop-latest "ZenithOriginal-macOS.dmg" --clobber
+          fi
+          gh release upload desktop-latest "ZenithOriginal-macOS.zip" --clobber

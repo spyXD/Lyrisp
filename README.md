@@ -14,9 +14,9 @@
 </p>
 
 <p>
-<a href="https://github.com/spyXD/Zennith-PC-/actions/workflows/build-macos-dmg.yml"><img src="https://img.shields.io/badge/Download%20for%20macOS-DMG%20%2F%20APP-ff4d6d?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS" /></a>
+<a href="https://github.com/spyXD/Zennith-PC-/releases/latest/download/ZenithOriginal-macOS.dmg"><img src="https://img.shields.io/badge/Download%20for%20macOS-DMG%20%2F%20APP-ff4d6d?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS" /></a>
 &nbsp;
-<a href="https://github.com/spyXD/Zennith-PC-/actions/workflows/build-windows-exe.yml"><img src="https://img.shields.io/badge/Download%20for%20Windows-EXE%20%2F%20ZIP-ff4d6d?style=for-the-badge&amp;logo=windows&amp;logoColor=white" alt="Download for Windows" /></a>
+<a href="https://github.com/spyXD/Zennith-PC-/releases/latest/download/ZenithOriginal-Windows.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-EXE%20%2F%20ZIP-ff4d6d?style=for-the-badge&amp;logo=windows&amp;logoColor=white" alt="Download for Windows" /></a>
 </p>
 
 <p>
@@ -83,15 +83,15 @@ Zenith Desktop provides separate automated builds for **macOS** and **Windows** 
 
 ### <a id="download-macos"></a>macOS
 
-1. Open [macOS Desktop DMG (GitHub Actions)](https://github.com/spyXD/Zennith-PC-/actions/workflows/build-macos-dmg.yml) or [Releases](https://github.com/spyXD/Zennith-PC-/releases).
-2. Download the **`ZenithOriginal-macOS-DMG`** artifact (`.dmg` installer and `.app` bundle).
+1. Download directly from [Latest Release (`ZenithOriginal-macOS.dmg` / `.zip`)](https://github.com/spyXD/Zennith-PC-/releases/latest) once [macOS Desktop DMG (GitHub Actions)](https://github.com/spyXD/Zennith-PC-/actions/workflows/build-macos-dmg.yml) finishes building (green check).
+2. Open the `.dmg` installer (or extract `ZenithOriginal-macOS.zip` which bundles `ZenithOriginal.app` + `pc-audio-engine`).
 3. Or build/run from source on macOS by following [README_MAC.md](README_MAC.md) (`./build_mac_app.sh` or `./run_zenith_mac.sh`).
 
 ### <a id="download-windows"></a>Windows
 
-1. Open [Windows Desktop Build (GitHub Actions)](https://github.com/spyXD/Zennith-PC-/actions/workflows/build-windows-exe.yml) or [Releases](https://github.com/spyXD/Zennith-PC-/releases).
-2. Download the **`ZenithOriginal-Windows`** artifact (contains `ZenithOriginal.exe` and `pc-audio-engine`).
-3. Extract and launch via `run_zenith_pc.bat` or `ZenithOriginal.exe`.
+1. Download directly from [Latest Release (`ZenithOriginal-Windows.zip`)](https://github.com/spyXD/Zennith-PC-/releases/latest) once [Windows Desktop Build (GitHub Actions)](https://github.com/spyXD/Zennith-PC-/actions/workflows/build-windows-exe.yml) finishes building (green check).
+2. Extract `ZenithOriginal-Windows.zip` (contains `ZenithOriginal\ZenithOriginal.exe`, `pc-audio-engine\`, and `run_zenith_pc.bat`).
+3. Launch via `run_zenith_pc.bat` or `ZenithOriginal\ZenithOriginal.exe`.
 
 ### System Requirements & Spec Notes
 
@@ -204,8 +204,9 @@ Join the discussion, share feedback or ask for help on [r/ZenithMusic](https://w
 
 ## Credits
 
-- **Zenith (Mobile Application — Original Project & Support):** [rezapranata089-bit/Zenith](https://github.com/rezapranata089-bit/Zenith) — Built upon the original Zenith mobile application (support / donate to the original developer in [Support](#support)).
-- **LiquidFlow:** [Mochy Music](https://github.com/realidkroo/Mochy-Music) by [realidkroo](https://github.com/realidkroo).
+- **Zenith (Mobile Application — Original Project & Donation Support):** [rezapranata089-bit/Zenith](https://github.com/rezapranata089-bit/Zenith) — Built upon the original Zenith mobile application (support / donate to the original developer in [Support](#support)).
+- **Canvas:** [Boidu](https://github.com/boidushya/artwork.boidu.dev) and [m8tec](https://github.com/m8tec/apple-music-animated-artworks).
+- **LiquidFlow:** Inspired by [Mochy Music](https://github.com/realidkroo/Mochy-Music) by [realidkroo](https://github.com/realidkroo).
 
 ---
 

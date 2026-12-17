@@ -21,9 +21,13 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
  */
 val cmp = "1.10.3"
 
-val hasAndroidSdk = !System.getenv("ANDROID_HOME").isNullOrBlank() ||
-    !System.getenv("ANDROID_SDK_ROOT").isNullOrBlank() ||
-    rootProject.file("local.properties").takeIf { it.exists() }?.readText()?.contains("sdk.dir=") == true
+val skipAndroid = System.getenv("ZENITH_SKIP_ANDROID").equals("true", ignoreCase = true) ||
+    providers.gradleProperty("skipAndroid").orNull.equals("true", ignoreCase = true)
+val hasAndroidSdk = !skipAndroid && (
+    !System.getenv("ANDROID_HOME").isNullOrBlank() ||
+        !System.getenv("ANDROID_SDK_ROOT").isNullOrBlank() ||
+        rootProject.file("local.properties").takeIf { it.exists() }?.readText()?.contains("sdk.dir=") == true
+    )
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform")

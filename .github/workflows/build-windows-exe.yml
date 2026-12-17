@@ -7,15 +7,24 @@ on:
       - 'win-v*'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-windows:
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      ZENITH_SKIP_ANDROID: "true"
+      ANDROID_HOME: ""
+      ANDROID_SDK_ROOT: ""
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          lfs: true
 
       - name: Setup JDK 21
         uses: actions/setup-java@v4
@@ -29,14 +38,23 @@ jobs:
       - name: Build Windows Distributable (.exe)
         shell: pwsh
         run: |
-          .\gradlew.bat :desktopOriginal:createDistributable --no-daemon -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8"
+          .\gradlew.bat :desktopOriginal:createDistributable --no-daemon -PskipAndroid=true
 
       - name: Prepare Windows Bundle (ZenithOriginal + Audio Engine)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "win-bundle\pc-audio-engine" | Out-Null
           Copy-Item -Recurse -Force "desktopOriginal\build\compose\binaries\main\app\ZenithOriginal" "win-bundle\ZenithOriginal"
-          Copy-Item -Force "pc-audio-engine\engine.py","pc-audio-engine\requirements.txt","pc-audio-engine\run_windows.bat" "win-bundle\pc-audio-engine\" -ErrorAction SilentlyContinue
+          Copy-Item -Force "pc-audio-engine\engine.py","pc-audio-engine\requirements.txt","pc-audio-engine\run_windows.bat" "win-bundle\pc-audio-engine\"
+          @'
+          @echo off
+          setlocal
+          cd /d "%~dp0"
+          start "Zenith AI Audio Engine" /min cmd /c "pc-audio-engine\run_windows.bat"
+          timeout /t 2 /nobreak >nul
+          start "" "ZenithOriginal\ZenithOriginal.exe"
+          '@ | Set-Content -Path "win-bundle\run_zenith_pc.bat" -Encoding ASCII
+          Compress-Archive -Path "win-bundle\*" -DestinationPath "ZenithOriginal-Windows.zip" -Force
 
       - name: Upload Windows Bundle Artifact
         uses: actions/upload-artifact@v4
@@ -44,3 +62,15 @@ jobs:
           name: ZenithOriginal-Windows
           path: win-bundle/
           retention-days: 30
+
+      - name: Publish to GitHub Release (desktop-latest)
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view desktop-latest 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create desktop-latest --title "Zenith Desktop (Latest)" --notes "Automated desktop builds for Windows and macOS." --latest
+          }
+          gh release upload desktop-latest "ZenithOriginal-Windows.zip" --clobber
