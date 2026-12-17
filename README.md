@@ -204,13 +204,8 @@ Join the discussion, share feedback or ask for help on [r/ZenithMusic](https://w
 
 ## Credits
 
-Zenith Desktop builds upon the mobile **Zenith** project and its upstream open-source ecosystem. Thank you to all original authors and maintainers:
-
-- **Zenith (Mobile App Foundation & Liquid Glass / LiquidFlow Architecture):** [rezapranata089-bit/Zenith](https://github.com/rezapranata089-bit/Zenith) and [vivekvijayan20/Zenith](https://github.com/vivekvijayan20/Zenith).
-- **BitChord:** [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord) by [kushagrasinghx](https://github.com/kushagrasinghx) and contributors.
-- **Torch-Based Audio & AI Stack:** [PyTorch](https://pytorch.org/), [Demucs v4 (`htdemucs`)](https://github.com/facebookresearch/demucs) (4-stem separation), [CUE-DETR](https://huggingface.co/disco-eth/cue-detr) (DJ cue & phrase boundary detection), and [Gemma 4](https://ai.google.dev/gemma) (local context-aware lyrics translation).
-- **Animated Canvas:** [Boidu](https://github.com/boidushya/artwork.boidu.dev), [m8tec](https://github.com/m8tec/apple-music-animated-artworks), Tidal, and Community Canvas sources.
-- **Lyrics & LiquidFlow Effect:** [Mochy Music](https://github.com/realidkroo/Mochy-Music) by [realidkroo](https://github.com/realidkroo) (`LiquidFlow`), [am-lyrics](https://github.com/binimum/am-lyrics) by [binimum](https://github.com/binimum), [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [SimpMusic](https://github.com/maxrave-dev/SimpMusic), [PaxSenix](https://lyrics.paxsenix.org), [LyricsPlus](https://github.com/ibratabian17/YouLyPlus), [Unison](https://unison.boidu.dev), [KuGou](https://www.kugou.com), [LRCLIB](https://lrclib.net), and [Musixmatch](https://www.musixmatch.com).
+- **Zenith (Mobile Application — Original Project & Support):** [rezapranata089-bit/Zenith](https://github.com/rezapranata089-bit/Zenith) — Built upon the original Zenith mobile application (support / donate to the original developer in [Support](#support)).
+- **LiquidFlow:** [Mochy Music](https://github.com/realidkroo/Mochy-Music) by [realidkroo](https://github.com/realidkroo).
 
 ---
 
