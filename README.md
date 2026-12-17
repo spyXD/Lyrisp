@@ -2,17 +2,22 @@
 
 <br/>
 
-<a href="https://github.com/rezapranata089-bit/Zenith/releases/latest"><img src=".github/assets/banner.svg" alt="Zenith – A YouTube Music player for Android with an Apple Music–style interface" width="100%" /></a>
+<a href="https://github.com/spyXD/Zennith-PC-/releases"><img src=".github/assets/banner.svg" alt="Zenith – A YouTube Music player for Windows &amp; macOS with an Apple Music–style interface" width="100%" /></a>
 
 <p>
 <a href="https://github.com/rezapranata089-bit/Zenith/releases/latest"><img src="https://img.shields.io/github/v/release/rezapranata089-bit/Zenith?style=flat-square&amp;labelColor=0d1117&amp;color=ff4d6d" alt="Latest release" /></a>
-<a href="https://github.com/rezapranata089-bit/Zenith/releases"><img src="https://img.shields.io/github/downloads/rezapranata089-bit/Zenith/total?style=flat-square&amp;labelColor=0d1117&amp;color=ff4d6d" alt="Downloads" /></a>
+<a href="https://github.com/spyXD/Zennith-PC-/actions"><img src="https://img.shields.io/github/downloads/rezapranata089-bit/Zenith/total?style=flat-square&amp;labelColor=0d1117&amp;color=ff4d6d" alt="Downloads" /></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/rezapranata089-bit/Zenith?style=flat-square&amp;labelColor=0d1117&amp;color=ff4d6d" alt="License" /></a>
-<img src="https://img.shields.io/badge/Android-8.0%2B-ff4d6d?style=flat-square&amp;labelColor=0d1117" alt="Android 8.0+" />
+<a href="#download-windows"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011-ff4d6d?style=flat-square&amp;logo=windows&amp;logoColor=white&amp;labelColor=0d1117" alt="Windows 10/11" /></a>
+<a href="#download-macos"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%2F%20Intel-ff4d6d?style=flat-square&amp;logo=apple&amp;logoColor=white&amp;labelColor=0d1117" alt="macOS Apple Silicon & Intel" /></a>
 <a href="https://www.reddit.com/r/ZenithMusic/s/gN6chb7onR"><img src="https://img.shields.io/badge/Reddit-r%2FZenithMusic-ff4d6d?style=flat-square&amp;logo=reddit&amp;logoColor=white&amp;labelColor=0d1117" alt="Reddit community" /></a>
 </p>
 
-<a href="https://github.com/rezapranata089-bit/Zenith/releases/latest"><img src="https://img.shields.io/badge/Download%20the%20latest%20APK-ff4d6d?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Download the latest APK" /></a>
+<p>
+<a href="https://github.com/spyXD/Zennith-PC-/actions/workflows/build-windows-exe.yml"><img src="https://img.shields.io/badge/Download%20for%20Windows-EXE%20%2F%20ZIP-ff4d6d?style=for-the-badge&amp;logo=windows&amp;logoColor=white" alt="Download for Windows" /></a>
+&nbsp;
+<a href="https://github.com/spyXD/Zennith-PC-/actions/workflows/build-macos-dmg.yml"><img src="https://img.shields.io/badge/Download%20for%20macOS-DMG%20%2F%20APP-ff4d6d?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS" /></a>
+</p>
 
 <p>
 <a href="#screenshots">Screenshots</a> ·
@@ -40,14 +45,16 @@
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="33%"><img src=".github/assets/screenshots/screenshot-1.jpg" alt="Home" width="100%" /><br/><sub><b>Home</b></sub></td>
-    <td align="center" width="33%"><img src=".github/assets/screenshots/screenshot-2.jpg" alt="Explore" width="100%" /><br/><sub><b>Explore</b></sub></td>
-    <td align="center" width="33%"><img src=".github/assets/screenshots/screenshot-3.jpg" alt="Library" width="100%" /><br/><sub><b>Library</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-home.png" alt="Home &amp; Sidebar" width="100%" /><br/><sub><b>Home &amp; Sidebar</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-search.png" alt="Search &amp; Live Suggestions" width="100%" /><br/><sub><b>Search &amp; Liquid Glass Suggestions</b></sub></td>
   </tr>
   <tr>
-    <td align="center" width="33%"><img src=".github/assets/screenshots/screenshot-4.jpg" alt="Liked Music" width="100%" /><br/><sub><b>Liked Music</b></sub></td>
-    <td align="center" width="33%"><img src=".github/assets/screenshots/18.jpg" alt="Player" width="100%" /><br/><sub><b>Player</b></sub></td>
-    <td align="center" width="33%"><img src=".github/assets/screenshots/17.jpg" alt="Album" width="100%" /><br/><sub><b>Album</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-now-playing.png" alt="Now Playing with Word-by-Word Lyrics &amp; Translation" width="100%" /><br/><sub><b>Now Playing (Word-by-Word &amp; Translation)</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-lyrics.png" alt="Now Playing Lossless &amp; BetterLyrics" width="100%" /><br/><sub><b>Now Playing (Lossless &amp; BetterLyrics)</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-equalizer.jpg" alt="10-Band Graphic Equalizer" width="100%" /><br/><sub><b>10-Band Graphic Equalizer &amp; Preamp</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-automix.png" alt="AutoMix Length Style &amp; Audio Settings" width="100%" /><br/><sub><b>AutoMix Length Style &amp; Audio Settings</b></sub></td>
   </tr>
 </table>
 </div>
@@ -72,17 +79,25 @@
 
 ## Download
 
-1. Open the [latest release](https://github.com/rezapranata089-bit/Zenith/releases/latest).
-2. Download the APK file.
-3. Open it and allow "Install unknown apps" if Android asks.
+Zenith Desktop provides separate automated builds for **Windows** and **macOS** (no Android APK).
 
-| | |
-| --- | --- |
-| **Android** | 8.0 or newer |
-| **Architecture** | arm64, armv7 |
-| **Updates** | Checked inside the app |
+### <a id="download-windows"></a>Windows
 
-Past versions and their changes are listed in [Releases](https://github.com/rezapranata089-bit/Zenith/releases).
+1. Open [Windows Desktop Build (GitHub Actions)](https://github.com/spyXD/Zennith-PC-/actions/workflows/build-windows-exe.yml) or [Releases](https://github.com/spyXD/Zennith-PC-/releases).
+2. Download the **`ZenithOriginal-Windows`** artifact (contains `ZenithOriginal.exe` and `pc-audio-engine`).
+3. Extract and launch via `run_zenith_pc.bat` or `ZenithOriginal.exe`.
+
+### <a id="download-macos"></a>macOS
+
+1. Open [macOS Desktop DMG (GitHub Actions)](https://github.com/spyXD/Zennith-PC-/actions/workflows/build-macos-dmg.yml) or [Releases](https://github.com/spyXD/Zennith-PC-/releases).
+2. Download the **`ZenithOriginal-macOS-DMG`** artifact (`.dmg` installer and `.app` bundle).
+3. Or build/run from source on macOS by following [README_MAC.md](README_MAC.md) (`./build_mac_app.sh` or `./run_zenith_mac.sh`).
+
+| Platform | Target Architecture | Package / Launcher |
+| --- | --- | --- |
+| **Windows** | Windows 10 / 11 (x64) | `.exe` distributable + `run_zenith_pc.bat` |
+| **macOS** | Apple Silicon (arm64) & Intel (x64) | `.dmg` / `.app` + `build_mac_app.sh` |
+| **Audio Engine** | Python 3.10+ · Demucs v4 · Local LLM | Included in `pc-audio-engine/` |
 
 ---
 
@@ -145,7 +160,7 @@ Past versions and their changes are listed in [Releases](https://github.com/reza
 
 ## What's different from BitChord
 
-Zenith is my personal fork of [BitChord](https://github.com/kushagrasinghx/BitChord), rebuilt as an Android-only app with its own identity, interface and release pipeline.
+Zenith Desktop is built on top of [Zenith](https://github.com/rezapranata089-bit/Zenith) and [BitChord](https://github.com/kushagrasinghx/BitChord), adapted as a PC-first desktop music player for **Windows** and **macOS** with a Python audio engine (`Demucs v4` stem-aware AutoMix, 10-band EQ, local LLM slang-aware lyrics translation, and Liquid Glass UI).
 
 ---
 
