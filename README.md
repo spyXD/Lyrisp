@@ -14,9 +14,9 @@
 </p>
 
 <p>
-<a href="https://github.com/spyXD/Zennith-PC-/actions/workflows/build-windows-exe.yml"><img src="https://img.shields.io/badge/Download%20for%20Windows-EXE%20%2F%20ZIP-ff4d6d?style=for-the-badge&amp;logo=windows&amp;logoColor=white" alt="Download for Windows" /></a>
-&nbsp;
 <a href="https://github.com/spyXD/Zennith-PC-/actions/workflows/build-macos-dmg.yml"><img src="https://img.shields.io/badge/Download%20for%20macOS-DMG%20%2F%20APP-ff4d6d?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS" /></a>
+&nbsp;
+<a href="https://github.com/spyXD/Zennith-PC-/actions/workflows/build-windows-exe.yml"><img src="https://img.shields.io/badge/Download%20for%20Windows-EXE%20%2F%20ZIP-ff4d6d?style=for-the-badge&amp;logo=windows&amp;logoColor=white" alt="Download for Windows" /></a>
 </p>
 
 <p>
@@ -77,15 +77,9 @@
 
 ---
 
-## Download
+## Download (macOS & Windows)
 
-Zenith Desktop provides separate automated builds for **Windows** and **macOS** (no Android APK).
-
-### <a id="download-windows"></a>Windows
-
-1. Open [Windows Desktop Build (GitHub Actions)](https://github.com/spyXD/Zennith-PC-/actions/workflows/build-windows-exe.yml) or [Releases](https://github.com/spyXD/Zennith-PC-/releases).
-2. Download the **`ZenithOriginal-Windows`** artifact (contains `ZenithOriginal.exe` and `pc-audio-engine`).
-3. Extract and launch via `run_zenith_pc.bat` or `ZenithOriginal.exe`.
+Zenith Desktop provides separate automated builds for **macOS** and **Windows** (no Android APK).
 
 ### <a id="download-macos"></a>macOS
 
@@ -93,11 +87,28 @@ Zenith Desktop provides separate automated builds for **Windows** and **macOS** 
 2. Download the **`ZenithOriginal-macOS-DMG`** artifact (`.dmg` installer and `.app` bundle).
 3. Or build/run from source on macOS by following [README_MAC.md](README_MAC.md) (`./build_mac_app.sh` or `./run_zenith_mac.sh`).
 
-| Platform | Target Architecture | Package / Launcher |
-| --- | --- | --- |
-| **Windows** | Windows 10 / 11 (x64) | `.exe` distributable + `run_zenith_pc.bat` |
-| **macOS** | Apple Silicon (arm64) & Intel (x64) | `.dmg` / `.app` + `build_mac_app.sh` |
-| **Audio Engine** | Python 3.10+ · Demucs v4 · Local LLM | Included in `pc-audio-engine/` |
+### <a id="download-windows"></a>Windows
+
+1. Open [Windows Desktop Build (GitHub Actions)](https://github.com/spyXD/Zennith-PC-/actions/workflows/build-windows-exe.yml) or [Releases](https://github.com/spyXD/Zennith-PC-/releases).
+2. Download the **`ZenithOriginal-Windows`** artifact (contains `ZenithOriginal.exe` and `pc-audio-engine`).
+3. Extract and launch via `run_zenith_pc.bat` or `ZenithOriginal.exe`.
+
+### System Requirements & Spec Notes
+
+> [!WARNING]
+> **GPU VRAM Requirement (> 4 GB for Full Functions):**
+> - **VRAM > 4 GB** (and a > 4 GB GPU memory / display graphics setup) is required for **full functionality**, including local AI lyrics translation (`Gemma 4 E2B`) and `Demucs v4` stem AutoMix.
+> - **VRAM < 4 GB:** Basic music playback works, **but the AI translation feature will not work accurately / reliably** (ต่ำกว่า 4 GB จะใช้งานฟีเจอร์แปลภาษาได้ไม่ค่อยถูกต้องหรือไม่ค่อยเวิร์ก).
+>
+> **หมายเหตุสเปก (Spec Note):**
+> - ต้องใช้ **VRAM มากกว่า 4 GB ขึ้นไป** ถึงจะใช้งานได้ครบ **Full Function** (หากต่ำกว่า 4 GB ฟีเจอร์แปลภาษาจะทำงานไม่ค่อยเวิร์ก/แปลได้ไม่ค่อยถูกต้อง)
+> - **สเปกแนะนำขั้นต่ำสำหรับใช้งานจริง:** **VRAM 2 GB ขึ้นไป**, **RAM 16 GB**, ซีพียู **Intel Core Gen 6 ขึ้นไป (รหัส `U` เท่านั้น)** และฝั่ง **MacBook ปี 2017 ขึ้นไป (ต้องเป็นรหัส `U` เท่านั้น)**
+
+| Platform | CPU Requirement | RAM | GPU / VRAM | Package / Launcher |
+| --- | --- | --- | --- | --- |
+| **macOS** | MacBook **2017 or newer** (Intel **`U`-series only**, or Apple Silicon) | **16 GB** | **2 GB+** baseline (**> 4 GB VRAM** for full functions) | `.dmg` / `.app` + `build_mac_app.sh` |
+| **Windows** | **Intel Core 6th Gen or newer** (**`U`-series only**) | **16 GB** | **2 GB+** baseline (**> 4 GB VRAM** for full functions) | `.exe` distributable + `run_zenith_pc.bat` |
+| **Audio Engine** | Python 3.10+ · Demucs v4 · Local LLM | — | CUDA / Apple Metal / CPU fallback | Included in `pc-audio-engine/` |
 
 ---
 
