@@ -1,0 +1,65 @@
+name: "macOS Desktop DMG (Zenith)"
+
+on:
+  push:
+    branches: [main, master]
+    tags:
+      - 'macos-v*'
+  workflow_dispatch:
+
+jobs:
+  build-macos-dmg:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Generate macOS .icns icon from zenith-icon.png
+        run: |
+          ICON_PNG="desktopOriginal/src/main/resources/zenith-icon.png"
+          ICONSET="/tmp/ZenithIcon.iconset"
+          mkdir -p "$ICONSET"
+          sips -z 16 16     "$ICON_PNG" --out "$ICONSET/icon_16x16.png"
+          sips -z 32 32     "$ICON_PNG" --out "$ICONSET/icon_16x16@2x.png"
+          sips -z 32 32     "$ICON_PNG" --out "$ICONSET/icon_32x32.png"
+          sips -z 64 64     "$ICON_PNG" --out "$ICONSET/icon_32x32@2x.png"
+          sips -z 128 128   "$ICON_PNG" --out "$ICONSET/icon_128x128.png"
+          sips -z 256 256   "$ICON_PNG" --out "$ICONSET/icon_128x128@2x.png"
+          sips -z 256 256   "$ICON_PNG" --out "$ICONSET/icon_256x256.png"
+          cp "$ICON_PNG" "$ICONSET/icon_256x256@2x.png" 2>/dev/null || sips -z 512 512 "$ICON_PNG" --out "$ICONSET/icon_256x256@2x.png"
+          iconutil -c icns "$ICONSET" -o "desktopOriginal/src/main/resources/zenith-icon.icns"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build macOS .dmg and .app
+        run: |
+          chmod +x gradlew
+          ./gradlew :desktopOriginal:packageDmg :desktopOriginal:createDistributable --no-daemon -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8"
+
+      - name: Prepare macOS Bundle (DMG + Audio Engine)
+        run: |
+          mkdir -p macos-bundle/pc-audio-engine
+          cp desktopOriginal/build/compose/binaries/main/dmg/*.dmg macos-bundle/
+          cp -R desktopOriginal/build/compose/binaries/main/app/ZenithOriginal.app macos-bundle/
+          cp pc-audio-engine/engine.py pc-audio-engine/requirements.txt macos-bundle/pc-audio-engine/
+          if [ -f pc-audio-engine/run_mac.sh ]; then
+            cp pc-audio-engine/run_mac.sh macos-bundle/pc-audio-engine/
+            chmod +x macos-bundle/pc-audio-engine/run_mac.sh
+          fi
+
+      - name: Upload macOS DMG Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZenithOriginal-macOS-DMG
+          path: macos-bundle/
+          retention-days: 30

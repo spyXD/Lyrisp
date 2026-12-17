@@ -1,15 +1,31 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
+val hasAndroidSdk = !System.getenv("ANDROID_HOME").isNullOrBlank() ||
+    !System.getenv("ANDROID_SDK_ROOT").isNullOrBlank() ||
+    rootProject.file("local.properties").takeIf { it.exists() }?.readText()?.contains("sdk.dir=") == true
+
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
-    id("com.android.library")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+if (hasAndroidSdk) {
+    apply(plugin = "com.android.library")
+}
+
 kotlin {
-    androidTarget {
+    jvm("desktop") {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
+    if (hasAndroidSdk) {
+        @Suppress("UNCHECKED_CAST")
+        (this as org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension).androidTarget {
+            compilerOptions {
+                jvmTarget.set(JvmTarget.JVM_17)
+            }
         }
     }
 
@@ -39,7 +55,10 @@ kotlin {
                 compileOnly("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
             }
         }
-        androidMain.get().dependsOn(jvmSharedMain)
+        getByName("desktopMain").dependsOn(jvmSharedMain)
+        if (hasAndroidSdk) {
+            getByName("androidMain").dependsOn(jvmSharedMain)
+        }
 
         commonMain.dependencies {
             // Models in this module intentionally have no Android or Compose dependency.
@@ -51,7 +70,9 @@ kotlin {
     }
 }
 
-android {
-    namespace = "com.music.zenith.shared"
-    compileSdk = 36
+if (hasAndroidSdk) {
+    extensions.configure<com.android.build.gradle.LibraryExtension>("android") {
+        namespace = "com.music.zenith.shared"
+        compileSdk = 36
+    }
 }

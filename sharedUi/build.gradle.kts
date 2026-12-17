@@ -21,20 +21,33 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
  */
 val cmp = "1.10.3"
 
-
+val hasAndroidSdk = !System.getenv("ANDROID_HOME").isNullOrBlank() ||
+    !System.getenv("ANDROID_SDK_ROOT").isNullOrBlank() ||
+    rootProject.file("local.properties").takeIf { it.exists() }?.readText()?.contains("sdk.dir=") == true
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
-    id("com.android.library")
     id("org.jetbrains.compose")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+if (hasAndroidSdk) {
+    apply(plugin = "com.android.library")
+}
+
 kotlin {
-    androidTarget {
+    jvm("desktop") {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
+    if (hasAndroidSdk) {
+        androidTarget {
+            compilerOptions {
+                jvmTarget.set(JvmTarget.JVM_17)
+            }
         }
     }
 
@@ -50,7 +63,10 @@ kotlin {
         val jvmSharedMain by creating {
             dependsOn(commonMain.get())
         }
-        androidMain.get().dependsOn(jvmSharedMain)
+        getByName("desktopMain").dependsOn(jvmSharedMain)
+        if (hasAndroidSdk) {
+            getByName("androidMain").dependsOn(jvmSharedMain)
+        }
 
         commonMain.dependencies {
             api(project(":shared"))
@@ -69,21 +85,25 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
         }
 
-        androidMain.dependencies {
-            // The phone's own versions, so nothing here moves them.
-            implementation("androidx.activity:activity-compose:1.9.3")
-            implementation("androidx.core:core-ktx:1.15.0")
-            implementation("androidx.appcompat:appcompat:1.7.0")
-            implementation("androidx.palette:palette-ktx:1.0.0")
+        if (hasAndroidSdk) {
+            androidMain.dependencies {
+                // The phone's own versions, so nothing here moves them.
+                implementation("androidx.activity:activity-compose:1.9.3")
+                implementation("androidx.core:core-ktx:1.15.0")
+                implementation("androidx.appcompat:appcompat:1.7.0")
+                implementation("androidx.palette:palette-ktx:1.0.0")
+            }
         }
     }
 }
 
-android {
-    namespace = "com.music.zenith.sharedui"
-    compileSdk = 36
-    defaultConfig {
-        minSdk = 26
+if (hasAndroidSdk) {
+    extensions.configure<com.android.build.gradle.LibraryExtension>("android") {
+        namespace = "com.music.zenith.sharedui"
+        compileSdk = 36
+        defaultConfig {
+            minSdk = 26
+        }
     }
 }
 

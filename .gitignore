@@ -54,3 +54,14 @@ AGENTS.md
 
 # Cloudflare signature worker (separate repo, never push here)
 /ZenithSignatures/
+
+# Audio engine local venv, caches & desktop installers
+pc-audio-engine/.venv/
+pc-audio-engine/cache/
+pc-audio-engine/__pycache__/
+**/__pycache__/
+*.exe
+*.msi
+*.dmg
+*.app/
+.zenith_*
