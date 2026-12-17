@@ -95,14 +95,16 @@ Zenith Desktop provides separate automated builds for **macOS** and **Windows** 
 
 ### System Requirements & Spec Notes
 
-> [!WARNING]
-> **GPU VRAM Requirement (> 4 GB for Full Functions):**
-> - **VRAM > 4 GB** (and a > 4 GB GPU memory / display graphics setup) is required for **full functionality**, including local AI lyrics translation (`Gemma 4 E2B`) and `Demucs v4` stem AutoMix.
-> - **VRAM < 4 GB:** Basic music playback works, **but the AI translation feature will not work accurately / reliably** (ต่ำกว่า 4 GB จะใช้งานฟีเจอร์แปลภาษาได้ไม่ค่อยถูกต้องหรือไม่ค่อยเวิร์ก).
+> [!NOTE]
+> **GPU & Hardware Specifications (ข้อกำหนดและคำแนะนำด้านฮาร์ดแวร์):**
+> - **VRAM > 4 GB (Full Function):** Required for full functionality, including context-aware Local AI translation (`Gemma 4 E2B`) for idioms/slang and full-fidelity audio processing (`Demucs v4`).
+> - **VRAM < 4 GB (Standard Mode):** Standard lyrics translation operates accurately by default (using Standard Translate fallback); however, **slang and idiomatic expressions may not translate as effectively**, and overall performance/fidelity across supplementary modules and background processing may be slightly reduced.
+> - **Recommended Baseline:** **2 GB+ VRAM**, **16 GB RAM**, **Intel Core 6th Gen or newer (`U`-series only)** for Windows, and **MacBook 2017 or newer (`U`-series only, or Apple Silicon)** for macOS.
 >
-> **หมายเหตุสเปก (Spec Note):**
-> - ต้องใช้ **VRAM มากกว่า 4 GB ขึ้นไป** ถึงจะใช้งานได้ครบ **Full Function** (หากต่ำกว่า 4 GB ฟีเจอร์แปลภาษาจะทำงานไม่ค่อยเวิร์ก/แปลได้ไม่ค่อยถูกต้อง)
-> - **สเปกแนะนำขั้นต่ำสำหรับใช้งานจริง:** **VRAM 2 GB ขึ้นไป**, **RAM 16 GB**, ซีพียู **Intel Core Gen 6 ขึ้นไป (รหัส `U` เท่านั้น)** และฝั่ง **MacBook ปี 2017 ขึ้นไป (ต้องเป็นรหัส `U` เท่านั้น)**
+> **หมายเหตุสเปกอย่างเป็นทางการ:**
+> - **GPU VRAM มากกว่า 4 GB ขึ้นไป:** สามารถใช้งานฟีเจอร์ทั้งหมดได้อย่างเต็มรูปแบบ (**Full Function**) รวมถึงการแปลภาษาและคำแสลงตามบริบทด้วย Local AI และการประมวลผลเสียงขั้นสูง
+> - **GPU VRAM ต่ำกว่า 4 GB:** ระบบยังคงสามารถใช้งานฟีเจอร์แปลภาษาได้ตามปกติและถูกต้อง โดยค่าเริ่มต้น (**Default**) จะใช้ระบบแปลภาษามาตรฐาน (Standard Translate) อย่างไรก็ตาม ประสิทธิภาพในการแปลคำแสลงหรือสำนวนเฉพาะทางอาจทำได้ไม่สมบูรณ์ และประสิทธิภาพของระบบเสริมรวมถึงส่วนประมวลผลเบื้องหลังบางส่วนอาจลดลงเล็กน้อย
+> - **สเปกแนะนำสำหรับการรองรับมาตรฐาน:** **VRAM 2 GB ขึ้นไป**, **RAM 16 GB**, ซีพียู **Intel Core Gen 6 ขึ้นไป (เฉพาะรหัส `U`)** และฝั่ง **macOS รองรับ MacBook ปี 2017 ขึ้นไป (เฉพาะรหัส `U` หรือ Apple Silicon)**
 
 | Platform | CPU Requirement | RAM | GPU / VRAM | Package / Launcher |
 | --- | --- | --- | --- | --- |
