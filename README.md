@@ -99,17 +99,17 @@ Zenith Desktop provides separate automated builds for **macOS** and **Windows** 
 > **GPU & Hardware Specifications (ข้อกำหนดและคำแนะนำด้านฮาร์ดแวร์):**
 > - **VRAM > 4 GB (Full Function):** Required for full functionality, including context-aware Local AI translation (`Gemma 4 E2B`) for idioms/slang and full-fidelity audio processing (`Demucs v4`).
 > - **VRAM < 4 GB (Standard Mode):** Standard lyrics translation operates accurately by default (using Standard Translate fallback); however, **slang and idiomatic expressions may not translate as effectively**, and overall performance/fidelity across supplementary modules and background processing may be slightly reduced.
-> - **Recommended Baseline:** **2 GB+ VRAM**, **16 GB RAM**, **Intel Core 6th Gen or newer (`U`-series only)** for Windows, and **MacBook 2017 or newer (`U`-series only, or Apple Silicon)** for macOS.
+> - **Recommended Baseline:** **2 GB+ VRAM**, **16 GB RAM**, **Intel Core 7th Gen or newer (`U`-series only)** for Windows (matching **MacBook 2017 or newer**, **`U`-series only** or Apple Silicon for macOS); **Intel 11th Gen+** (with **> 4 GB VRAM**) recommended for smooth full-function performance.
 >
 > **หมายเหตุสเปกอย่างเป็นทางการ:**
 > - **GPU VRAM มากกว่า 4 GB ขึ้นไป:** สามารถใช้งานฟีเจอร์ทั้งหมดได้อย่างเต็มรูปแบบ (**Full Function**) รวมถึงการแปลภาษาและคำแสลงตามบริบทด้วย Local AI และการประมวลผลเสียงขั้นสูง
 > - **GPU VRAM ต่ำกว่า 4 GB:** ระบบยังคงสามารถใช้งานฟีเจอร์แปลภาษาได้ตามปกติและถูกต้อง โดยค่าเริ่มต้น (**Default**) จะใช้ระบบแปลภาษามาตรฐาน (Standard Translate) อย่างไรก็ตาม ประสิทธิภาพในการแปลคำแสลงหรือสำนวนเฉพาะทางอาจทำได้ไม่สมบูรณ์ และประสิทธิภาพของระบบเสริมรวมถึงส่วนประมวลผลเบื้องหลังบางส่วนอาจลดลงเล็กน้อย
-> - **สเปกแนะนำสำหรับการรองรับมาตรฐาน:** **VRAM 2 GB ขึ้นไป**, **RAM 16 GB**, ซีพียู **Intel Core Gen 6 ขึ้นไป (เฉพาะรหัส `U`)** และฝั่ง **macOS รองรับ MacBook ปี 2017 ขึ้นไป (เฉพาะรหัส `U` หรือ Apple Silicon)**
+> - **สเปกแนะนำสำหรับการรองรับมาตรฐาน:** **VRAM 2 GB ขึ้นไป**, **RAM 16 GB**, ซีพียู **Intel Core Gen 7 ขึ้นไป (เฉพาะรหัส `U` — เทียบเท่า MacBook ปี 2017)** และฝั่ง **macOS รองรับ MacBook ปี 2017 ขึ้นไป (เฉพาะรหัส `U` หรือ Apple Silicon)** (แนะนำ **Intel Gen 11+** พร้อม **VRAM > 4 GB** สำหรับความลื่นไหลเต็มรูปแบบ)
 
 | Platform | CPU Requirement | RAM | GPU / VRAM | Package / Launcher |
 | --- | --- | --- | --- | --- |
 | **macOS** | MacBook **2017 or newer** (Intel **`U`-series only**, or Apple Silicon) | **16 GB** | **2 GB+** baseline (**> 4 GB VRAM** for full functions) | `.dmg` / `.app` + `build_mac_app.sh` |
-| **Windows** | **Intel Core 6th Gen or newer** (**`U`-series only**) | **16 GB** | **2 GB+** baseline (**> 4 GB VRAM** for full functions) | `.exe` distributable + `run_zenith_pc.bat` |
+| **Windows** | **Intel Core 7th Gen or newer** (**`U`-series only**; 11th Gen+ recommended) | **16 GB** | **2 GB+** baseline (**> 4 GB VRAM** for full functions) | `.exe` distributable + `run_zenith_pc.bat` |
 | **Audio Engine** | Python 3.10+ · Demucs v4 · Local LLM | — | CUDA / Apple Metal / CPU fallback | Included in `pc-audio-engine/` |
 
 ---
@@ -204,10 +204,13 @@ Join the discussion, share feedback or ask for help on [r/ZenithMusic](https://w
 
 ## Credits
 
-Zenith is built on top of [BitChord](https://github.com/kushagrasinghx/BitChord) by [kushagrasinghx](https://github.com/kushagrasinghx) and its contributors. Thank you for the foundation.
+Zenith Desktop builds upon the mobile **Zenith** project and its upstream open-source ecosystem. Thank you to all original authors and maintainers:
 
-- **Canvas:** [Boidu](https://github.com/boidushya/artwork.boidu.dev) and [m8tec](https://github.com/m8tec/apple-music-animated-artworks).
-- **LiquidFlow** lyric effect: inspired by [Mochy Music](https://github.com/realidkroo/Mochy-Music) by [realidkroo](https://github.com/realidkroo).
+- **Zenith (Mobile App Foundation & Liquid Glass / LiquidFlow Architecture):** [rezapranata089-bit/Zenith](https://github.com/rezapranata089-bit/Zenith) and [vivekvijayan20/Zenith](https://github.com/vivekvijayan20/Zenith).
+- **BitChord:** [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord) by [kushagrasinghx](https://github.com/kushagrasinghx) and contributors.
+- **Torch-Based Audio & AI Stack:** [PyTorch](https://pytorch.org/), [Demucs v4 (`htdemucs`)](https://github.com/facebookresearch/demucs) (4-stem separation), [CUE-DETR](https://huggingface.co/disco-eth/cue-detr) (DJ cue & phrase boundary detection), and [Gemma 4](https://ai.google.dev/gemma) (local context-aware lyrics translation).
+- **Animated Canvas:** [Boidu](https://github.com/boidushya/artwork.boidu.dev), [m8tec](https://github.com/m8tec/apple-music-animated-artworks), Tidal, and Community Canvas sources.
+- **Lyrics & LiquidFlow Effect:** [Mochy Music](https://github.com/realidkroo/Mochy-Music) by [realidkroo](https://github.com/realidkroo) (`LiquidFlow`), [am-lyrics](https://github.com/binimum/am-lyrics) by [binimum](https://github.com/binimum), [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [SimpMusic](https://github.com/maxrave-dev/SimpMusic), [PaxSenix](https://lyrics.paxsenix.org), [LyricsPlus](https://github.com/ibratabian17/YouLyPlus), [Unison](https://unison.boidu.dev), [KuGou](https://www.kugou.com), [LRCLIB](https://lrclib.net), and [Musixmatch](https://www.musixmatch.com).
 
 ---
 
