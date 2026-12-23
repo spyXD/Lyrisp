@@ -23,9 +23,17 @@ object CanvasLookupDesktop {
         cache[key] = value
     }
 
+    private val TITLE_NOISE = Regex(
+        """\s*[\(\[](?:official\s*(?:music\s*)?(?:video|audio|mv|visualizer|lyric\s*video)|lyrics?|audio|mv|4k|hd|explicit|clean)[\)\]]""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ARTIST_NOISE = Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE)
+
     fun search(song: Song): CanvasArtwork? {
-        val title = song.title.trim()
-        val artist = song.artist.trim()
+        val rawTitle = song.title.trim()
+        val rawArtist = song.artist.trim()
+        val title = rawTitle.replace(TITLE_NOISE, "").trim().ifEmpty { rawTitle }
+        val artist = rawArtist.replace(ARTIST_NOISE, "").trim().ifEmpty { rawArtist }
         val album = song.albumName?.trim()?.takeIf { it.isNotEmpty() }
         if (title.isBlank() || artist.isBlank()) return null
 
@@ -35,6 +43,7 @@ object CanvasLookupDesktop {
 
         val providers: List<() -> CanvasArtwork?> = listOf(
             { AppleMusicCanvas.search(title, artist, album) },
+            { if (album != null) AppleMusicCanvas.search(title, artist, null) else null },
             { BoiduCanvas.search(title, artist, album) },
         )
 

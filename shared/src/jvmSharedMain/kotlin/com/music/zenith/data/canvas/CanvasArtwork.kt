@@ -79,7 +79,7 @@ fun String.normalizeForMatch(): String =
     Normalizer.normalize(this, Normalizer.Form.NFD)
         .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
         .lowercase(Locale.ROOT)
-        .replace(Regex("[^a-z0-9\\s]"), " ")
+        .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
         .replace(Regex("\\s+"), " ")
         .trim()
 

@@ -972,22 +972,28 @@ private fun ZenithOriginalApp(
         val loaded = withContext(Dispatchers.IO) {
             runCatching {
                 val art = CanvasLookupDesktop.search(song) ?: return@runCatching null
-                val enc = URLEncoder.encode(art.url, "UTF-8")
-                val meta = json.parseToJsonElement(http.get("$ENGINE_URL/canvas?url=$enc").bodyAsText()).jsonObject
-                val key = meta["key"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
-                val count = meta["frames"]?.jsonPrimitive?.intOrNull ?: 0
-                val fps = meta["fps"]?.jsonPrimitive?.intOrNull ?: 15
-                if (count < 4) return@runCatching null
-                val imgs = ArrayList<ImageBitmap>(count)
-                for (i in 1..count) {
-                    val bytes = http.get("$ENGINE_URL/canvas_frame/$key/$i").readRawBytes()
-                    if (bytes.isNotEmpty()) {
-                        runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }
-                            .getOrNull()
-                            ?.let { imgs.add(it) }
+                val urls = listOfNotNull(art.url, art.fallbackUrl).filter { it.isNotBlank() }.distinct()
+                for (candidate in urls) {
+                    val enc = URLEncoder.encode(candidate, "UTF-8")
+                    val resp = runCatching { http.get("$ENGINE_URL/canvas?url=$enc") }.getOrNull() ?: continue
+                    if (!resp.status.isSuccess()) continue
+                    val meta = runCatching { json.parseToJsonElement(resp.bodyAsText()).jsonObject }.getOrNull() ?: continue
+                    val key = meta["key"]?.jsonPrimitive?.contentOrNull ?: continue
+                    val count = meta["frames"]?.jsonPrimitive?.intOrNull ?: 0
+                    val fps = meta["fps"]?.jsonPrimitive?.intOrNull ?: 15
+                    if (count < 4) continue
+                    val imgs = ArrayList<ImageBitmap>(count)
+                    for (i in 1..count) {
+                        val bytes = runCatching { http.get("$ENGINE_URL/canvas_frame/$key/$i").readRawBytes() }.getOrNull() ?: continue
+                        if (bytes.isNotEmpty()) {
+                            runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }
+                                .getOrNull()
+                                ?.let { imgs.add(it) }
+                        }
                     }
+                    if (imgs.size >= 4) return@runCatching fps to imgs
                 }
-                fps to imgs
+                null
             }.onFailure { if (it !is CancellationException) writeCrashLog("CanvasLoader", it) }.getOrNull()
         }
         if (loaded != null) {

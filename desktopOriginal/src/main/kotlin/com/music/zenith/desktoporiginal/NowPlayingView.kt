@@ -441,8 +441,8 @@ fun NowPlayingView(
             val leftPaneAvailH = (winH - topSafePad - bottomSafePad).coerceAtLeast(240.dp)
             val splitColumnSize = minOf(
                 leftPaneAvailW * 0.84f,
-                (leftPaneAvailH - if (compactH) 185.dp else 206.dp).coerceAtLeast(128.dp),
-            ).coerceIn(136.dp, 520.dp)
+                (leftPaneAvailH - if (compactH) 218.dp else 254.dp).coerceAtLeast(128.dp),
+            ).coerceIn(136.dp, 500.dp)
 
             val singleColumnW = minOf(adaptiveArtSize + 36.dp, winW - outerHorizPad * 2).coerceIn(260.dp, 480.dp)
 
@@ -1344,24 +1344,7 @@ private fun MobileCoverTransitionStage(
                     bitmap = motionFrame,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                brush = Brush.radialGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.Black,
-                                        0.78f to Color.Black,
-                                        0.94f to Color.Black.copy(alpha = 0.72f),
-                                        1.0f to Color.Black.copy(alpha = 0.35f),
-                                    ),
-                                    radius = size.maxDimension * 0.74f,
-                                ),
-                                blendMode = BlendMode.DstIn,
-                            )
-                        },
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
