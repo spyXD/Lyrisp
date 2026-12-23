@@ -1,0 +1,162 @@
+<div align="center">
+
+<br/>
+
+<a href="https://github.com/spyXD/Lyrisp/releases"><img src=".github/assets/banner.svg" alt="Lyrisp Desktop – Smart AutoMix Music Player for Windows &amp; macOS" width="100%" /></a>
+
+<p>
+<a href="https://github.com/spyXD/Lyrisp/releases/latest"><img src="https://img.shields.io/badge/release-v0.1-3a414c?style=flat-square&amp;labelColor=0d1117" alt="Release v0.1" /></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-3a414c?style=flat-square&amp;labelColor=0d1117" alt="License GPL-3.0" /></a>
+<a href="#download-windows"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011-3a414c?style=flat-square&amp;logo=windows&amp;logoColor=white&amp;labelColor=0d1117" alt="Windows 10/11" /></a>
+<a href="#download-macos"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%2F%20Intel-3a414c?style=flat-square&amp;logo=apple&amp;logoColor=white&amp;labelColor=0d1117" alt="macOS Apple Silicon & Intel" /></a>
+</p>
+
+<p>
+<a href="https://github.com/spyXD/Lyrisp/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Windows-Standard%20%2F%20Deluxe-e6edf3?style=for-the-badge&amp;logo=windows&amp;logoColor=white&amp;labelColor=161b22" alt="Download for Windows" /></a>
+&nbsp;
+<a href="https://github.com/spyXD/Lyrisp/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20macOS-Standard%20%2F%20Deluxe-e6edf3?style=for-the-badge&amp;logo=apple&amp;logoColor=white&amp;labelColor=161b22" alt="Download for macOS" /></a>
+</p>
+
+<p>
+<a href="#screenshots">Screenshots</a> ·
+<a href="#features">Features</a> ·
+<a href="#standard-vs-deluxe">Standard vs Deluxe</a> ·
+<a href="#download">Download</a> ·
+<a href="#system-requirements">System Requirements</a> ·
+<a href="#privacy--data-transparency">Privacy</a> ·
+<a href="#roadmap">Roadmap</a>
+</p>
+
+</div>
+
+> [!NOTE]
+> **Lyrisp Desktop (v0.1)** *(formerly Zennith)* is a music player for **Windows** and **macOS** focused on **beat-matched AutoMix DJ transitions** (with 4-stem AI separation & natural vocal handoff), alongside synced karaoke lyrics with Thai/English translation, a 10-band equalizer, and secure Spotify library import.
+
+---
+
+## Screenshots
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-home.png" alt="Home &amp; Sidebar" width="100%" /><br/><sub><b>Home &amp; Sidebar</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-search.png" alt="Search &amp; Suggestions" width="100%" /><br/><sub><b>Search &amp; Liquid Glass Suggestions</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-now-playing.png" alt="Now Playing &amp; Translation" width="100%" /><br/><sub><b>Now Playing (Word-by-Word Lyrics &amp; Translation)</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-lyrics.png" alt="Synced Lyrics" width="100%" /><br/><sub><b>Synced Lyrics &amp; Dynamic Backdrop</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-equalizer.jpg" alt="10-Band Graphic Equalizer" width="100%" /><br/><sub><b>10-Band Graphic Equalizer &amp; Preamp</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-automix.png" alt="AutoMix &amp; Audio Settings" width="100%" /><br/><sub><b>AutoMix DJ Engine &amp; Audio Pipeline</b></sub></td>
+  </tr>
+</table>
+</div>
+
+---
+
+## Features
+
+- **Liquid Glass Interface:** Translucent frosted-glass controls, dynamic album-color ambient backdrop, smooth transitions, and full **Thai / English** UI switching.
+- **Word-by-Word Lyrics, Pronunciation & Translation:** Synced karaoke lyrics with hybrid translation, slang dictionary support, local SQLite caching, and optional **Local LLM (`Ollama / Gemma 4 E2B`)**.
+- **AutoMix DJ Engine:** Smooth beat-matched transitions (`Smart DJ` & `Default DJ`) with real-time tempo matching and closed-loop ML preference tuning.
+- **10-Band Graphic Equalizer & Audio Pipeline:** Precision 10-band DSP EQ (`32 Hz – 16 kHz`) with presets and audio pipeline diagnostics.
+- **Spotify Library Sync (Safe OAuth 2.0 PKCE):** Connect read-only directly on Spotify's official authorization page (encrypted local tokens, no passwords entered in-app) or quick-import any public Spotify playlist URL.
+- **Live YouTube View Counts & Song Info:** Inspect real-time YouTube view counts, likes, album metadata, and release year directly inside Now Playing and Song Info.
+- **Liquid Glass Installer & Online Updates:** Native Acrylic-blur setup wizard on Windows with bilingual setup, optional Local LLM prompt, online patch checks, and in-app bug / missing-lyrics reporting.
+
+---
+
+## Standard vs Deluxe
+
+Both editions share the exact same **Liquid Glass UI, Lyrics & Translation, 10-Band EQ, Spotify Sync, and optional Local LLM support**. The difference is the **Audio Mix Engine**:
+
+| Feature | **Standard** (รุ่นทั่วไป) | **Deluxe** (รุ่นขั้นสูง) |
+| --- | --- | --- |
+| **UI, Lyrics, EQ & Spotify Sync** | Full feature set | Full feature set |
+| **Stem Separation** | Lightweight DSP frequency filter | **`Demucs v4` (`htdemucs`)** 4-stem AI separation (`vocals`, `drums`, `bass`, `other`) |
+| **Intro / Outro Cue Detection** | Fast onset-energy Beat Grid (`70–170 BPM`) | **`CUE-DETR`** neural cue detection + vocal clearance + drum-beat lock |
+| **Installer & Storage Footprint** | ~253 MB installer (embedded Python 3.11) · Instant startup | ~253 MB installer (embedded Python 3.11) · Auto-sets up ~3.8 GB AI stack on first launch |
+| **Optional Local LLM (Gemma 4)** | Optional (~4.2 GB, prompt during setup) | Optional (~4.2 GB, prompt during setup) |
+
+---
+
+## Download
+
+Get the latest installers from [GitHub Releases (`v0.1`)](https://github.com/spyXD/Lyrisp/releases/latest).
+
+### <a id="download-windows"></a>Windows (10 / 11 · x64)
+
+| Edition | Installer | Notes |
+| --- | --- | --- |
+| **Standard** | [`LyrispSetup-Standard.exe`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/LyrispSetup-Standard.exe) | ~253 MB · Embedded Python 3.11 (`pythonw.exe`, zero terminal) · Lightweight DSP AutoMix · No admin required |
+| **Deluxe** | [`LyrispSetup-Deluxe.exe`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/LyrispSetup-Deluxe.exe) | ~253 MB · Embedded Python 3.11 (`pythonw.exe`, zero terminal) · Full `Demucs v4` + `CUE-DETR` AI Mix |
+
+> **Windows SmartScreen Note:** Because `v0.1` installers are not yet code-signed with a commercial certificate, Windows SmartScreen may show *"Windows protected your PC"* on first run. Click **More info → Run anyway** to start the Liquid Glass installer.
+
+### <a id="download-macos"></a>macOS (Intel `x86_64` · Rosetta 2 on M1–M4)
+
+| Edition | Installer | Notes |
+| --- | --- | --- |
+| **Standard** | [`Zennith-macOS-Intel-Standard.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Zennith-macOS-Intel-Standard.dmg) | ~358 MB · Lightweight DSP AutoMix · Intel Mac 2017+ (or Apple Silicon via Rosetta 2) |
+| **Deluxe** | [`Zennith-macOS-Intel-Deluxe.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Zennith-macOS-Intel-Deluxe.dmg) | ~730 MB · Full `Demucs v4` + `CUE-DETR` AI Mix |
+
+> **macOS First-Launch Tip:** Drag `Lyrisp.app` *(or `Zennith.app` on older Intel releases)* to **Applications**. If macOS Gatekeeper blocks it, go to **System Settings → Privacy & Security → Open Anyway** (or run `xattr -cr /Applications/Lyrisp.app` in Terminal). You can also build native ARM64 locally via [`build_mac_app.sh`](build_mac_app.sh) and [`README_MAC.md`](README_MAC.md).
+
+---
+
+## System Requirements
+
+### Windows System Requirements (Measured)
+
+| Tier (Windows) | OS &amp; CPU | RAM | GPU / Acceleration | Disk Space (`.exe` / Installed + Cache) |
+| --- | --- | --- | --- | --- |
+| **Minimum (Standard)** | **Windows 10 / 11 (x64)** · Dual-core 64-bit (Intel Core i3 6th Gen+ / Ryzen 3+) | **4 GB** (8 GB recommended) | Integrated GPU (`OpenGL` — no dedicated VRAM needed) | `~253 MB` `.exe` · `~560 MB` installed (incl. Python 3.11) |
+| **Recommended (Deluxe AI)** | **Windows 10 / 11 (x64)** · Intel Core i5 10th Gen+ / Ryzen 5+ | **8 GB** min (auto-frees finished tracks) · **16 GB** recommended | **4 GB+ VRAM** (NVIDIA CUDA recommended · *CPU fallback supported*) | `~253 MB` `.exe` · `~4.4 GB` installed (w/ PyTorch &amp; Demucs AI stack) |
+| **Optional Local LLM (`Gemma 4 E2B`)** | **Windows 10 / 11 (x64)** · Same as Recommended | **16 GB+** | **> 4 GB VRAM** (`Ollama` GPU acceleration) | `+4.2 GB` (`Ollama` + `gemma4:e2b`) |
+
+### macOS System Requirements (Measured)
+
+| Tier (macOS) | OS &amp; Chip | RAM | GPU / Acceleration | Disk Space (`.dmg` / `.app` + Cache) |
+| --- | --- | --- | --- | --- |
+| **Minimum (Standard)** | **macOS 12.0+** · Intel Mac (2017+) or Apple Silicon (M1–M4) | **8 GB** (4 GB min) | Integrated GPU (**Metal** — e.g. Intel Iris Plus 640+ / Apple GPU) | **`~358 MB`** `.dmg` · **`~575 MB`** `.app` (**~1 GB** w/ cache) |
+| **Recommended (Deluxe AI)** | **macOS 12.0+** · Apple Silicon (**M1–M4** recommended) or Intel i5+ | **8 GB** min (auto-frees finished tracks) · **16 GB** recommended | **Apple Silicon `MPS` (Metal)** · *Intel Mac uses CPU fallback* | **`~729 MB`** `.dmg` · **`~1.5 GB`** `.app` (**~2.5 GB** w/ AI models) |
+| **Optional Local LLM (`Gemma 4 E2B`)** | **macOS 12.0+** · **Apple Silicon (M1–M4) only** | **16 GB+** Unified Memory (`> 8 GB` required) | Apple Silicon GPU (`Ollama`) | **`+4.2 GB`** (Ollama + `gemma4:e2b`) |
+
+> **Note:** Systems with **< 4 GB VRAM** still translate lyrics accurately via online/standard fallback without installing the Local LLM.
+
+> [!WARNING]
+> **Apple Silicon (MacBook M1–M4) Note:** หากใช้งานตัว Build ที่สร้างจาก Mac Intel (`x86_64`) บน MacBook ชิป M-series อาจพบปัญหาด้านการใช้งานหรือประสิทธิภาพเล็กน้อย และ**จำเป็นต้องรันผ่าน Rosetta 2** (ติดตั้งได้ด้วยคำสั่ง `softwareupdate --install-rosetta` หรือคลิกขวาที่ `Lyrisp.app` / `Zennith.app` → **Get Info** → ติ๊ก **Open using Rosetta**) จนกว่าจะใช้ตัว Build แบบ Native ARM64 จากเครื่อง Apple Silicon / GitHub Actions (`macos-latest`) ครับ
+
+---
+
+## Privacy & Data Transparency
+
+Before installing or using **Lyrisp**, here is a transparent summary of what data is sent online vs. kept strictly on your device:
+
+| Category | What is collected / used | Where it stays |
+| --- | --- | --- |
+| **Anonymous Device Hash** | Randomly generated local ID hashed with `SHA-256` (no name, email, or account link) | Lyrisp backend |
+| **Listening Stats (Replay)** | Play counts, listening duration, top tracks/artists/genres, and listening hours *(only when Online Sync is enabled)* | Lyrisp backend *(can be disabled in Settings)* |
+| **AutoMix ML & Feedback** | Track BPM, key difference, crossfade duration, DJ mode, early skips (`<10s`), and Smooth/Clashing votes to train better AutoMix transitions | Lyrisp backend *(can be disabled in Settings)* |
+| **Lyrics & User Reports** | AI translation drafts, missing-lyrics reports, and issue/bad-artwork reports you submit *(with app version & OS name)* | Lyrisp backend |
+| **Spotify OAuth & Personal AI Keys** | Encrypted at rest with **AES-256-GCM** and owner-only file permissions | **100% Local on your PC (never sent to Lyrisp servers)** |
+| **Local LLM (`Ollama / Gemma 4`)** | Runs strictly on `127.0.0.1` | **100% Local on your PC** |
+
+> **We NEVER collect:** your real name, email address, passwords, phone number, GPS location, or personal files. You can turn off Online Telemetry Sync at any time under **Settings → Online Telemetry Sync**.
+
+---
+
+## Roadmap
+
+- **v0.1 (Current):** Desktop Liquid Glass UI, Standard/Deluxe installers, hardened backend & local engine auth, online patch & reporting system, Spotify OAuth PKCE sync, and live YouTube view count display.
+- **v1.0 (Planned):** Clean-room rewrite of **Lyrisp** using a **Rust Core** (real-time DSP AutoMix + **ONNX Runtime** AI stems, removing Python/PyTorch overhead) paired with a **Flutter UI** focused on smooth performance, high memory safety, and the lowest possible RAM & CPU usage.
+- **Android (Near Future):** Share the same **Rust Core + Flutter UI** stack to ship natively to **Android** alongside Windows and macOS once the AutoMix ML model is trained and validated.
+
+---
+
+## Credits
+
+- **Initial Playback & InnerTube Reference:** [rezapranata089-bit/Zenith](https://github.com/rezapranata089-bit/Zenith) (base music playback logic; the desktop UI, audio engine, backend, security hardening, and upcoming v1.0 Rust + Flutter clean-room rewrite are independently built).
+- **Canvas & Lyrics References:** [Boidu](https://github.com/boidushya/artwork.boidu.dev) and [Mochy Music](https://github.com/realidkroo/Mochy-Music) (LiquidFlow inspiration).
+

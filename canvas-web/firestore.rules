@@ -1,0 +1,161 @@
+rules_version = '2';
+
+// ============================================================================
+// Zennith — Cloud Firestore Security Rules
+// Firebase Project ID: zennith-app-d24c6
+// ============================================================================
+//
+// Architecture & Security Model (Server-Only Access):
+// - ALL Firestore reads and writes are performed exclusively server-side via
+//   Vercel serverless APIs using a Google Service Account
+//   (FIREBASE_SERVICE_ACCOUNT).
+// - Service Account / Admin SDK requests bypass Firestore Security Rules.
+// - Neither the desktop app, mobile app, nor web pages use the Firebase
+//   Client SDK to access Firestore.
+// - Therefore, ALL direct client access (authenticated or unauthenticated) is
+//   strictly denied across every explicit collection and the default-deny
+//   catch-all path.
+//
+// ============================================================================
+// Assumed Data Model (Server-Managed)
+// ============================================================================
+//
+// Collection: config
+// Document ID: app_release | slang_dict | maintenance | admin_auth
+// Fields:
+//   - app_release: releaseJson (string), appVersion (string),
+//     patchVersion (string), minSupportedVersion (string), mandatory (bool),
+//     releaseNotes (string), releasePage (string), updatedAt (string)
+//   - slang_dict: hintsJson (string), preReplaceJson (string),
+//     updatedAt (string)
+//   - maintenance: enabled (bool), message (string), by (string),
+//     updatedAt (timestamp)
+//   - admin_auth: passwordHash (string, sensitive scrypt hash),
+//     updatedAt (string)
+//
+// Collection: songs_lyrics
+// Document ID: {videoId}
+// Fields:
+//   - videoId (string), title (string), artist (string), targetLang (string),
+//     status (string: pending | approved), linesJson (string),
+//     provider (string), updatedAt (string)
+//
+// Collection: ml_models
+// Document ID: {modelId} (e.g., automix_latest)
+// Fields:
+//   - modelJson (string), version (int), valAccuracy (float), samples (int),
+//     updatedAt (string)
+//
+// Collection: mix_events
+// Document ID: auto-generated {eventId}
+// Fields:
+//   - userHash (string), fromTitle (string), toTitle (string), rating (int),
+//     skipEarly (bool), bpmA (float), bpmB (float), bpmDiff (float),
+//     keyDiff (int), energyA (float), energyB (float), outSec (float),
+//     outBeat (int), inSec (float), inBeat (int), crossfadeSec (float),
+//     djMode (string), style (string), createdAt (timestamp)
+//
+// Collection: automix_feedback
+// Document ID: auto-generated {feedbackId}
+// Fields:
+//   - deviceId (string), userHash (string), seq (int), fromId (string),
+//     fromTitle (string), toId (string), toTitle (string), bpmA (float),
+//     bpmB (float), djMode (string), style (string), durationSec (float),
+//     rating (string: smooth | clashing), smooth (bool), clientTs (string),
+//     createdAt (timestamp)
+//
+// Collection: listening_stats_monthly
+// Document ID: {deviceId}_{YYYY-MM}
+// Fields:
+//   - deviceId (string), userHash (string), month (string), year (string),
+//     totalListenMs (int), playCount (int), topSongs (list),
+//     topArtists (list), updatedAt (timestamp)
+//
+// Collection: users
+// Document ID: {userHash} (SHA-256 derived user hash)
+// Subcollection: users/{userHash}/monthly_stats/{periodKey} (YYYY-MM)
+// Fields:
+//   - total_plays (int), total_minutes (float), top_songs (map),
+//     top_artists (map), top_genres (map), listening_hours (map),
+//     updatedAt (timestamp)
+//
+// Collection: missing_lyrics
+// Document ID: {docId} (videoId or 24-char SHA-256 hash)
+// Fields:
+//   - videoId (string), title (string), artist (string), durationSec (float),
+//     reason (string), status (string: open | resolved | ignored),
+//     userHash (string), lastReportedAt (timestamp), updatedAt (string)
+//
+// Collection: issue_reports
+// Document ID: auto-generated {reportId}
+// Fields:
+//   - category (string), title (string), message (string), videoId (string),
+//     appVersion (string), os (string), edition (string), userHash (string),
+//     status (string: open | in_progress | resolved | closed),
+//     adminNote (string), createdAt (timestamp), updatedAt (timestamp/string)
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------------
+    // Explicit Collection Lockdowns (Server-Side / Service Account Only)
+    // ------------------------------------------------------------------------
+
+    // Remote configuration & secrets (app_release, slang_dict, maintenance, admin_auth)
+    match /config/{docId} {
+      allow read, write: if false;
+    }
+
+    // Cached/curated song lyrics and translation drafts keyed by videoId
+    match /songs_lyrics/{videoId} {
+      allow read, write: if false;
+    }
+
+    // AutoMix / ML model artifacts and parameters
+    match /ml_models/{modelId} {
+      allow read, write: if false;
+    }
+
+    // AutoMix transition telemetry events
+    match /mix_events/{eventId} {
+      allow read, write: if false;
+    }
+
+    // User feedback on AutoMix transitions
+    match /automix_feedback/{feedbackId} {
+      allow read, write: if false;
+    }
+
+    // Legacy monthly listening statistics snapshots
+    match /listening_stats_monthly/{docId} {
+      allow read, write: if false;
+    }
+
+    // Per-user records and atomic monthly listening stats subcollection
+    match /users/{userHash} {
+      allow read, write: if false;
+
+      match /monthly_stats/{periodKey} {
+        allow read, write: if false;
+      }
+    }
+
+    // Queue of songs reported as missing lyrics
+    match /missing_lyrics/{docId} {
+      allow read, write: if false;
+    }
+
+    // User issue and bug reports inbox
+    match /issue_reports/{reportId} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // Default-Deny Catch-All (Protects all unlisted / future collections)
+    // ------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

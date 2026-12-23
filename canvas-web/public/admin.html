@@ -1,0 +1,1182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Lyrisp Admin</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0b0f;
+    --card: #16161c;
+    --card2: #1d1d25;
+    --line: rgba(255,255,255,0.10);
+    --text: #f4f4f7;
+    --muted: #9a9aab;
+    --accent: #fa586a;
+    --ok: #30d158;
+    --bad: #ff453a;
+    --warn: #ff9f0a;
+    --blue: #60a5fa;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    color: var(--text);
+    background: var(--bg);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 20px;
+    background: rgba(11,11,15,0.86);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid var(--line);
+    color: var(--text);
+  }
+  .pill.accent { background: rgba(250,88,106,0.18); border-color: rgba(250,88,106,0.45); color: #ff8e9b; }
+  .pill.ok { background: rgba(48,209,88,0.16); border-color: rgba(48,209,88,0.40); color: #6ee787; }
+  .pill.warn { background: rgba(255,159,10,0.16); border-color: rgba(255,159,10,0.40); color: #ffc46b; }
+  .pill.bad { background: rgba(255,69,58,0.16); border-color: rgba(255,69,58,0.40); color: #ff8078; }
+  main { max-width: 1240px; margin: 0 auto; padding: 20px; }
+  button {
+    font: inherit;
+    color: var(--text);
+    background: var(--card2);
+    border: 1px solid var(--line);
+    padding: 8px 14px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-weight: 600;
+    transition: opacity 0.15s ease, background 0.15s ease;
+  }
+  button:hover { opacity: 0.9; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.ok { background: rgba(48,209,88,0.22); border-color: rgba(48,209,88,0.45); color: #7af298; }
+  button.danger { background: rgba(255,69,58,0.18); border-color: rgba(255,69,58,0.42); color: #ff857d; }
+  input, textarea, select {
+    font: inherit;
+    color: var(--text);
+    background: #101016;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 11px;
+    outline: none;
+  }
+  input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 16px;
+  }
+  .gate {
+    max-width: 420px;
+    margin: 72px auto;
+    text-align: center;
+    display: grid;
+    gap: 14px;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  .tabBtn {
+    padding: 9px 16px;
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--muted);
+    border: 1px solid var(--line);
+  }
+  .tabBtn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .grid2 { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start; }
+  .kpiGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpiVal { font-size: 24px; font-weight: 700; margin-top: 6px; }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .list { display: grid; gap: 8px; max-height: 580px; overflow-y: auto; }
+  .songItem {
+    text-align: left;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--card2);
+    border: 1px solid var(--line);
+    display: grid;
+    gap: 4px;
+  }
+  .songItem.active { border-color: var(--accent); background: rgba(250,88,106,0.12); }
+  .lineRow {
+    display: grid;
+    grid-template-columns: 92px 1fr 1fr 1fr;
+    gap: 8px;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .slangRow {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr 78px;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .hoursChart {
+    display: grid;
+    grid-template-columns: repeat(24, 1fr);
+    gap: 4px;
+    align-items: end;
+    height: 110px;
+    padding-top: 12px;
+  }
+  .hourBar {
+    background: linear-gradient(180deg, #60a5fa, rgba(96,165,250,0.28));
+    border-radius: 4px 4px 0 0;
+    min-height: 4px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .between { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
+  .dropZone {
+    border: 1.5px dashed rgba(255,255,255,0.22);
+    border-radius: 14px;
+    padding: 18px;
+    text-align: center;
+    background: rgba(255,255,255,0.03);
+    cursor: pointer;
+  }
+  @media (max-width: 900px) {
+    .grid2 { grid-template-columns: 1fr; }
+    .lineRow { grid-template-columns: 1fr; }
+    .slangRow { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span>Lyrisp Admin</span>
+    <span class="pill accent">HITL · Slang · ML · Wrapped</span>
+  </div>
+  <div class="row" id="headerActions" hidden>
+    <span class="pill ok" id="adminStatusPill">Admin Verified</span>
+    <button id="refreshBtn" type="button">Refresh</button>
+    <button id="logoutBtn" type="button">Sign Out</button>
+  </div>
+</header>
+
+<main>
+  <!-- Admin Password Sign-In Gate -->
+  <section id="authGate" class="card gate">
+    <h2 style="margin:0">Admin Sign-In</h2>
+    <p class="muted" id="authMsg">Enter your Admin Password (ADMIN_PASSWORD in Vercel).</p>
+    <form id="passLoginForm" style="display:grid;gap:10px;width:100%">
+      <input id="adminPassInput" type="password" autocomplete="current-password" placeholder="Admin Password" required style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:rgba(255,255,255,0.06);color:var(--text)" />
+      <button class="primary" id="passLoginBtn" type="submit">Sign In</button>
+    </form>
+    <!-- Tab 6: Issue Reports -->
+    <div id="tab-issues" class="tabPane" hidden>
+      <div class="card" style="display:grid;gap:12px">
+        <div class="between">
+          <div>
+            <h3 style="margin:0">User Issue &amp; Bug Reports Inbox (Firestore)</h3>
+            <span class="muted">Reports submitted from Lyrisp PC / Mobile (bugs, wrong lyrics, feature requests)</span>
+          </div>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr><th>Time / App</th><th>Category</th><th>Title &amp; Message</th><th>Status</th><th>Admin Note</th><th>Save</th></tr>
+            </thead>
+            <tbody id="issuesTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Dashboard -->
+  <section id="dashboard" hidden>
+    <nav class="tabs">
+      <button class="tabBtn active" data-tab="lyrics" type="button">1. HITL Lyrics</button>
+      <button class="tabBtn" data-tab="slang" type="button">2. Slang Dict</button>
+      <button class="tabBtn" data-tab="ml" type="button">3. AutoMix ML Lab</button>
+      <button class="tabBtn" data-tab="wrapped" type="button">4. Wrapped, Plays &amp; Missing Lyrics</button>
+      <button class="tabBtn" data-tab="patch" type="button">5. Patches &amp; v1.0 Release</button>
+      <button class="tabBtn" data-tab="issues" type="button">6. Issue Reports</button>
+    </nav>
+
+    <!-- Tab 1: HITL Lyrics -->
+    <div id="tab-lyrics" class="tabPane">
+      <div class="grid2">
+        <div class="card">
+          <div class="row" style="margin-bottom:10px">
+            <select id="lyricsFilter" style="flex:0 0 118px">
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="all">All</option>
+            </select>
+            <input id="lyricsSearch" type="search" placeholder="Search title / artist / videoId" style="flex:1;min-width:120px">
+          </div>
+          <div class="list" id="lyricsList"></div>
+        </div>
+        <div class="card" id="lyricsEditorCard">
+          <div class="muted">Select a song from the left list to review or edit lyrics.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Slang Dict -->
+    <div id="tab-slang" class="tabPane" hidden>
+      <div class="card" style="display:grid;gap:14px">
+        <div class="between">
+          <div>
+            <h3 style="margin:0">Slang Dictionary (slang_dict.json)</h3>
+            <span class="muted">Manage pre_replace &amp; hints pairs synced to Firestore config/slang_dict</span>
+          </div>
+          <div class="row">
+            <input id="slangFilter" type="search" placeholder="Filter slang..." style="width:180px">
+            <button id="downloadSlangBtn" type="button">Download slang_dict.json</button>
+            <button id="saveSlangBtn" class="primary" type="button">Save Live to Firestore</button>
+          </div>
+        </div>
+        <div class="grid2" style="grid-template-columns:1fr 1fr">
+          <div class="card" style="background:var(--card2)">
+            <div class="between" style="margin-bottom:10px">
+              <b>Hints (Slang -&gt; Thai Meaning)</b>
+              <button id="addHintBtn" type="button">+ Add Hint</button>
+            </div>
+            <div id="hintsContainer"></div>
+          </div>
+          <div class="card" style="background:var(--card2)">
+            <div class="between" style="margin-bottom:10px">
+              <b>Pre-Replace (Phrase Normalization)</b>
+              <button id="addPreBtn" type="button">+ Add Rule</button>
+            </div>
+            <div id="preContainer"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: AutoMix ML Lab -->
+    <div id="tab-ml" class="tabPane" hidden>
+      <div class="kpiGrid" id="mlKpis"></div>
+      <div class="card" style="display:grid;gap:14px;margin-bottom:16px">
+        <div class="between">
+          <div>
+            <h3 style="margin:0">Closed-Loop AutoMix Training</h3>
+            <span class="muted">Export telemetry, run <code>python scripts/train_automix_model.py</code>, and upload <code>automix_model.json</code></span>
+          </div>
+          <div class="row">
+            <button id="exportCsvBtn" type="button">Export mix_events.csv</button>
+            <button id="exportJsonlBtn" type="button">Export mix_events.jsonl</button>
+            <label style="display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer">
+              Upload automix_model.json
+              <input id="uploadModelInput" type="file" accept=".json,application/json" hidden>
+            </label>
+          </div>
+        </div>
+        <div id="modelMetaBox" class="muted"></div>
+      </div>
+      <div class="card" style="overflow-x:auto;margin-bottom:16px">
+        <h3 style="margin:0 0 10px">Per-Song / Per-Pair Mix Stats (Anonymous)</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Song A → Song B</th><th>Mixes</th><th>Smooth 👍</th><th>Clashing 👎</th><th>Early Skip</th><th>Avg ΔBPM</th>
+            </tr>
+          </thead>
+          <tbody id="songMixStatsBody"></tbody>
+        </table>
+      </div>
+      <div class="card" style="overflow-x:auto">
+        <h3 style="margin:0 0 10px">Recent mix_events (Last 25)</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>DJ Mode</th><th>Style</th><th>Rating</th><th>Skip Early</th><th>BPM A-&gt;B</th><th>ΔBPM</th><th>Crossfade</th>
+            </tr>
+          </thead>
+          <tbody id="mixEventsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 4: Monthly Wrapped & Missing Lyrics -->
+    <div id="tab-wrapped" class="tabPane" hidden>
+      <div class="kpiGrid" id="wrappedKpis"></div>
+      <div class="card" style="margin-bottom:16px">
+        <div class="between">
+          <h3 style="margin:0">Server-Wide Listening Hours (00:00–23:00)</h3>
+          <span class="muted" id="peakHourLbl"></span>
+        </div>
+        <div class="hoursChart" id="hoursChart"></div>
+      </div>
+      <div class="grid2" style="grid-template-columns:1fr 1fr;margin-bottom:16px">
+        <div class="card">
+          <h3 style="margin:0 0 10px">Top Genres</h3>
+          <div id="wrappedGenres"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin:0 0 10px">Top Songs &amp; Artists</h3>
+          <div id="wrappedTopLists"></div>
+        </div>
+      </div>
+      <div class="card" style="display:grid;gap:12px">
+        <div class="between">
+          <div>
+            <h3 style="margin:0">.zenith_missing_lyrics.tsv File Inspector</h3>
+            <span class="muted">Runs 100% offline in your browser — inspect NO_LYRICS &amp; MISMATCH_DURATION rows</span>
+          </div>
+          <div class="row">
+            <select id="tsvStatusFilter">
+              <option value="ALL">All Statuses</option>
+              <option value="NO_LYRICS">NO_LYRICS</option>
+              <option value="MISMATCH_DURATION">MISMATCH_DURATION</option>
+            </select>
+          </div>
+        </div>
+        <div class="card" style="background:var(--card2);margin-bottom:12px">
+          <div class="between" style="margin-bottom:8px">
+            <div>
+              <h4 style="margin:0">Online Missing Lyrics Queue (Firestore)</h4>
+              <span class="muted">Automatically reported by Lyrisp apps when a song has no lyrics</span>
+            </div>
+          </div>
+          <div style="overflow-x:auto">
+            <table>
+              <thead>
+                <tr><th>Video ID</th><th>Title</th><th>Artist</th><th>Reason</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody id="missingOnlineBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <label class="dropZone" id="tsvDropZone">
+          Drop <b>.zenith_missing_lyrics.tsv</b> here or click to choose file
+          <input id="tsvFileInput" type="file" accept=".tsv,.txt" hidden>
+        </label>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr><th>Video ID / Time</th><th>Status</th><th>Title</th><th>Artist</th><th>Duration</th><th>Detail</th></tr>
+            </thead>
+            <tbody id="tsvTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 5: Patches & v1.0 Release -->
+    <div id="tab-patch" class="tabPane" hidden>
+      <div class="card" style="display:grid;gap:14px">
+        <div class="between">
+          <div>
+            <h3 style="margin:0">Online Patch &amp; v1.0 Migration Updater</h3>
+            <span class="muted">Publish hot-patches (slang_dict.json, engine.py, automix_model.json) or full v1.0 native installers to Firestore config/app_release</span>
+          </div>
+          <button id="publishReleaseBtn" class="primary" type="button">Publish Online Update</button>
+        </div>
+        <div class="grid2" style="grid-template-columns:1fr 1fr">
+          <div class="card" style="background:var(--card2);display:grid;gap:10px">
+            <b>Release Metadata</b>
+            <input id="relAppVersion" type="text" placeholder="appVersion (e.g. 0.9.0 or 1.0.0)">
+            <input id="relMinSupportedVersion" type="text" placeholder="minSupportedVersion (e.g. 0.9.0)">
+            <input id="relPatchVersion" type="text" placeholder="patchVersion (e.g. 2026.12.22.1)">
+            <input id="relReleasePage" type="url" placeholder="releasePage (https://github.com/.../releases/latest)">
+            <textarea id="relReleaseNotes" rows="4" placeholder="Release notes / changelog..."></textarea>
+            <label class="row" style="cursor:pointer;padding:8px 10px;border-radius:10px;background:rgba(250,88,106,0.12);border:1px solid rgba(250,88,106,0.35)">
+              <input id="relMandatory" type="checkbox">
+              <span><b>บังคับอัปเดต</b> (Lock older app versions until updated)</span>
+            </label>
+          </div>
+          <div class="card" style="background:var(--card2);display:grid;gap:10px">
+            <b>Hot-Patch URLs (HTTPS, Instant Update)</b>
+            <input id="hpSlangUrl" type="url" placeholder="slangDictUrl (https://...)">
+            <input id="hpEngineUrl" type="url" placeholder="enginePyUrl (https://...)">
+            <input id="hpEngineSha" type="text" placeholder="enginePySha256 (REQUIRED 64-char hex when enginePyUrl is set)">
+            <input id="hpModelUrl" type="url" placeholder="automixModelUrl (https://...)">
+          </div>
+        </div>
+        <div class="card" style="background:var(--card2);display:grid;gap:10px">
+          <b>Platform Installer URLs (HTTPS)</b>
+          <div class="grid2" style="grid-template-columns:1fr 1fr">
+            <input id="dlWinStd" type="url" placeholder="windows_standard (https://...)">
+            <input id="dlWinDel" type="url" placeholder="windows_deluxe (https://...)">
+            <input id="dlMacArmStd" type="url" placeholder="macos_arm_standard (https://...)">
+            <input id="dlMacArmDel" type="url" placeholder="macos_arm_deluxe (https://...)">
+            <input id="dlMacIntel" type="url" placeholder="macos_intel (https://...)">
+          </div>
+        </div>
+        <div class="card" style="background:var(--card2);display:grid;gap:10px">
+          <div class="between">
+            <b>Admin Security — Change Password (Firestore scrypt · Global Lockout · Session Revocation)</b>
+            <div class="row">
+              <button id="genStrongPassBtn" type="button">Generate Strong 18-char</button>
+              <button id="revokeAllBtn" type="button">Sign Out All Devices</button>
+            </div>
+          </div>
+          <form id="changePassForm" style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:10px;align-items:center">
+            <input id="curAdminPass" type="password" placeholder="Current Password" required>
+            <input id="newAdminPass" type="password" placeholder="New Password (12+ chars, letters + numbers)" minlength="12" required>
+            <input id="confirmAdminPass" type="password" placeholder="Confirm New Password" minlength="12" required>
+            <button id="changePassBtn" class="primary" type="submit">Update Password</button>
+          </form>
+          <span class="muted" id="changePassStatus"></span>
+          <div style="border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px">
+            <div class="between">
+              <b>Active Admin Devices (เครื่องที่กำลังเข้าสู่ระบบอยู่)</b>
+              <span class="muted" id="activeSessionsCount">0 devices</span>
+            </div>
+            <div style="overflow-x:auto">
+              <table>
+                <thead>
+                  <tr><th>Device / Browser</th><th>IP &amp; Location</th><th>Signed In</th><th>Last Active</th><th>Action</th></tr>
+                </thead>
+                <tbody id="activeSessionsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- Tab 6: Issue Reports -->
+    <div id="tab-issues" class="tabPane" hidden>
+      <div class="card" style="display:grid;gap:12px">
+        <div class="between">
+          <div>
+            <h3 style="margin:0">User Issue &amp; Bug Reports Inbox (Firestore)</h3>
+            <span class="muted">Reports submitted from Lyrisp PC / Mobile (bugs, wrong lyrics, feature requests)</span>
+          </div>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr><th>Time / App</th><th>Category</th><th>Title &amp; Message</th><th>Status</th><th>Admin Note</th><th>Save</th></tr>
+            </thead>
+            <tbody id="issuesTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  const TOKEN_KEY = "zenith_admin_token";
+  let overview = null;
+  let selectedVideoId = null;
+  let jsonEditorMode = false;
+  let slangState = { hints: {}, pre_replace: {} };
+  let tsvRows = [];
+  let pollTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
+  // Migrate away from persistent localStorage to sessionStorage (clears on browser close)
+  try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+  function getToken() { return sessionStorage.getItem(TOKEN_KEY) || ""; }
+  function setToken(t) { if (t) sessionStorage.setItem(TOKEN_KEY, t); else sessionStorage.removeItem(TOKEN_KEY); }
+
+  async function api(path, opts = {}) {
+    const token = getToken();
+    const headers = Object.assign({}, opts.headers || {});
+    if (token) headers["Authorization"] = "Bearer " + token;
+    if (opts.json !== undefined) {
+      headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(opts.json);
+      delete opts.json;
+    }
+    const res = await fetch(path, Object.assign({}, opts, { headers }));
+    const ct = res.headers.get("content-type") || "";
+    const data = ct.includes("application/json") ? await res.json().catch(() => ({})) : await res.text();
+    if (!res.ok) {
+      const err = new Error((data && data.error) || ("http_" + res.status));
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  function showGate(msg) {
+    $("authGate").hidden = false;
+    $("dashboard").hidden = true;
+    $("headerActions").hidden = true;
+    $("authMsg").textContent = msg;
+  }
+
+  async function loadOverview() {
+    const token = getToken();
+    if (!token) {
+      showGate("Enter your Admin Password (ADMIN_PASSWORD in Vercel).");
+      return;
+    }
+    try {
+      overview = await api("/api/admin?action=overview");
+      $("authGate").hidden = true;
+      $("dashboard").hidden = false;
+      $("headerActions").hidden = false;
+      const sl = overview.slangDict || {};
+      slangState = {
+        hints: Object.assign({}, sl.hints || {}),
+        pre_replace: Object.assign({}, sl.pre_replace || {}),
+      };
+      renderLyricsList();
+      renderSlang();
+      renderMl();
+      renderWrapped();
+      renderPatch();
+      renderIssues();
+    } catch (e) {
+      if (e.status === 503) {
+        showGate("Server admin endpoints are not configured yet (FIREBASE_SERVICE_ACCOUNT / SESSION_SECRET missing).");
+      } else if (e.status === 403) {
+        showGate("Access denied (403): Unauthorized admin session.");
+      } else if (e.status === 401) {
+        setToken("");
+        showGate("Session expired or unauthorized (401). Please sign in again.");
+      } else {
+        showGate("Failed to load admin overview: " + e.message);
+      }
+    }
+  }
+
+  // Admin Password Sign-In
+  $("passLoginForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const password = $("adminPassInput").value;
+    if (!password) return;
+    $("passLoginBtn").disabled = true;
+    $("authMsg").textContent = "Signing in...";
+    try {
+      const res = await api("/api/auth", { method: "POST", json: { action: "password", password } });
+      if (res && res.token) {
+        setToken(res.token);
+        $("adminPassInput").value = "";
+        await loadOverview();
+      }
+    } catch (e) {
+      if (e.status === 503) {
+        $("authMsg").textContent = "ADMIN_PASSWORD is not set in Vercel Environment Variables.";
+      } else if (e.status === 401) {
+        $("authMsg").textContent = "Incorrect password. Please try again.";
+      } else {
+        $("authMsg").textContent = "Sign-in error: " + e.message;
+      }
+    } finally {
+      $("passLoginBtn").disabled = false;
+    }
+  });
+
+  $("refreshBtn").addEventListener("click", loadOverview);
+  $("logoutBtn").addEventListener("click", async () => {
+    try {
+      if (getToken()) {
+        await api("/api/admin", { method: "POST", json: { action: "revoke_session", sid: "current" } });
+      }
+    } catch (_) {}
+    setToken("");
+    overview = null;
+    showGate("Signed out. Enter your Admin Password to continue.");
+  });
+
+  // Tabs
+  document.querySelectorAll(".tabBtn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tabBtn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const target = btn.getAttribute("data-tab");
+      document.querySelectorAll(".tabPane").forEach((p) => { p.hidden = p.id !== "tab-" + target; });
+    });
+  });
+
+  // Tab 1: HITL Lyrics
+  function renderLyricsList() {
+    const filter = $("lyricsFilter").value;
+    const q = $("lyricsSearch").value.trim().toLowerCase();
+    const songs = (overview && overview.songsLyrics) || [];
+    const filtered = songs.filter((s) => {
+      if (filter !== "all" && (s.status || "pending") !== filter) return false;
+      if (q) {
+        const hay = `${s.title || ""} ${s.artist || ""} ${s.videoId || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const list = $("lyricsList");
+    if (!filtered.length) {
+      list.innerHTML = '<div class="muted" style="padding:12px">No matching lyrics entries.</div>';
+      return;
+    }
+    list.innerHTML = filtered.map((s) => {
+      const st = s.status || "pending";
+      const cls = st === "approved" ? "ok" : (st === "rejected" ? "bad" : "warn");
+      const act = s.videoId === selectedVideoId ? " active" : "";
+      return `<button type="button" class="songItem${act}" data-vid="${esc(s.videoId)}">
+        <div class="between">
+          <b>${esc(s.title || s.videoId)}</b>
+          <span class="pill ${cls}">${esc(st)}</span>
+        </div>
+        <span class="muted">${esc(s.artist || "Unknown")} · ${esc(s.videoId)} · ${esc(s.targetLang || "th")}</span>
+      </button>`;
+    }).join("");
+    list.querySelectorAll(".songItem").forEach((el) => {
+      el.addEventListener("click", () => {
+        selectedVideoId = el.getAttribute("data-vid");
+        renderLyricsList();
+        renderLyricsEditor();
+      });
+    });
+  }
+
+  function parseLines(song) {
+    try {
+      const raw = typeof song.linesJson === "string" ? JSON.parse(song.linesJson) : (song.lines || []);
+      return Array.isArray(raw) ? raw : [];
+    } catch (_) { return []; }
+  }
+
+  function renderLyricsEditor() {
+    const card = $("lyricsEditorCard");
+    const songs = (overview && overview.songsLyrics) || [];
+    const song = songs.find((s) => s.videoId === selectedVideoId);
+    if (!song) {
+      card.innerHTML = '<div class="muted">Select a song from the left list to review or edit lyrics.</div>';
+      return;
+    }
+    const lines = parseLines(song);
+    card.innerHTML = `
+      <div class="between" style="margin-bottom:12px">
+        <div>
+          <h3 style="margin:0">${esc(song.title || song.videoId)}</h3>
+          <span class="muted">${esc(song.artist || "")} · ${esc(song.videoId)} · ${esc(song.provider || "")}</span>
+        </div>
+        <div class="row">
+          <button id="toggleJsonBtn" type="button">${jsonEditorMode ? "Line Editor" : "JSON View"}</button>
+          <button id="savePendingBtn" type="button">Save Pending</button>
+          <button id="approveLyricsBtn" class="ok" type="button">Approve &amp; Publish</button>
+          <button id="deleteLyricsBtn" class="danger" type="button">Delete</button>
+        </div>
+      </div>
+      <div id="lyricsLinesArea"></div>
+    `;
+    const area = $("lyricsLinesArea");
+    if (jsonEditorMode) {
+      area.innerHTML = `<textarea id="lyricsJsonTa" rows="18" style="width:100%;font-family:monospace;font-size:12px">${esc(JSON.stringify(lines, null, 2))}</textarea>`;
+    } else {
+      area.innerHTML = `
+        <div class="lineRow muted" style="font-weight:600">
+          <span>time_ms</span><span>Original</span><span>Pronunciation (pron)</span><span>Translation (th)</span>
+        </div>
+        <div style="max-height:460px;overflow-y:auto">
+          ${lines.map((l, i) => `
+            <div class="lineRow">
+              <input data-idx="${i}" data-f="time_ms" type="number" value="${esc(l.time_ms ?? 0)}">
+              <input data-idx="${i}" data-f="text" type="text" value="${esc(l.text || "")}">
+              <input data-idx="${i}" data-f="pron" type="text" value="${esc(l.pron || "")}">
+              <input data-idx="${i}" data-f="th" type="text" value="${esc(l.th || l.translated || "")}">
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+    function collectEditedLines() {
+      if (jsonEditorMode) {
+        return JSON.parse($("lyricsJsonTa").value);
+      }
+      const next = lines.map((l) => Object.assign({}, l));
+      area.querySelectorAll("input[data-idx]").forEach((inp) => {
+        const i = Number(inp.getAttribute("data-idx"));
+        const f = inp.getAttribute("data-f");
+        if (next[i]) next[i][f] = f === "time_ms" ? Number(inp.value || 0) : inp.value;
+      });
+      return next;
+    }
+    $("toggleJsonBtn").addEventListener("click", () => {
+      try { song.linesJson = JSON.stringify(collectEditedLines()); } catch (_) {}
+      jsonEditorMode = !jsonEditorMode;
+      renderLyricsEditor();
+    });
+    async function submitLyrics(status) {
+      const payload = {
+        action: "approve_lyrics",
+        videoId: song.videoId,
+        status,
+        title: song.title || "",
+        artist: song.artist || "",
+        targetLang: song.targetLang || "th",
+      };
+      if (status !== "delete") {
+        payload.linesJson = JSON.stringify(collectEditedLines());
+      }
+      await api("/api/admin", { method: "POST", json: payload });
+      await loadOverview();
+    }
+    $("approveLyricsBtn").addEventListener("click", () => submitLyrics("approved"));
+    $("savePendingBtn").addEventListener("click", () => submitLyrics("pending"));
+    $("deleteLyricsBtn").addEventListener("click", () => submitLyrics("delete"));
+  }
+
+  $("lyricsFilter").addEventListener("change", renderLyricsList);
+  $("lyricsSearch").addEventListener("input", renderLyricsList);
+
+  // Tab 2: Slang Dict
+  function renderSlang() {
+    const q = $("slangFilter").value.trim().toLowerCase();
+    function renderMap(containerId, mapObj) {
+      const el = $(containerId);
+      const keys = Object.keys(mapObj).filter((k) => !q || k.toLowerCase().includes(q) || String(mapObj[k]).toLowerCase().includes(q));
+      el.innerHTML = keys.map((k) => `
+        <div class="slangRow">
+          <input type="text" data-k="${esc(k)}" class="sk" value="${esc(k)}">
+          <input type="text" data-k="${esc(k)}" class="sv" value="${esc(mapObj[k])}">
+          <button type="button" class="danger sdel" data-k="${esc(k)}">Del</button>
+        </div>
+      `).join("") || '<div class="muted">No entries</div>';
+      el.querySelectorAll(".sdel").forEach((b) => {
+        b.addEventListener("click", () => {
+          delete mapObj[b.getAttribute("data-k")];
+          renderSlang();
+        });
+      });
+      el.querySelectorAll(".sv").forEach((inp) => {
+        inp.addEventListener("change", () => { mapObj[inp.getAttribute("data-k")] = inp.value; });
+      });
+      el.querySelectorAll(".sk").forEach((inp) => {
+        inp.addEventListener("change", () => {
+          const oldK = inp.getAttribute("data-k");
+          const newK = inp.value.trim();
+          if (newK && newK !== oldK) {
+            const val = mapObj[oldK];
+            delete mapObj[oldK];
+            mapObj[newK] = val;
+            renderSlang();
+          }
+        });
+      });
+    }
+    renderMap("hintsContainer", slangState.hints);
+    renderMap("preContainer", slangState.pre_replace);
+  }
+  $("slangFilter").addEventListener("input", renderSlang);
+  $("addHintBtn").addEventListener("click", () => { slangState.hints["new_slang_" + Date.now()] = ""; renderSlang(); });
+  $("addPreBtn").addEventListener("click", () => { slangState.pre_replace["new_phrase_" + Date.now()] = ""; renderSlang(); });
+  $("downloadSlangBtn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(slangState, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "slang_dict.json";
+    a.click();
+  });
+  $("saveSlangBtn").addEventListener("click", async () => {
+    await api("/api/admin", { method: "POST", json: { action: "save_slang", hints: slangState.hints, pre_replace: slangState.pre_replace } });
+    alert("Saved slang_dict to Firestore!");
+  });
+
+  // Tab 3: AutoMix ML Lab
+  function renderMl() {
+    const ml = (overview && overview.mixSummary) || {};
+    const mdl = (overview && overview.automixModel) || null;
+    $("mlKpis").innerHTML = [
+      ["Total mix_events", ml.total ?? 0, "Recent window"],
+      ["Active Mix Users", ml.uniqueUsers ?? 0, "Anonymous userHash count"],
+      ["Smart DJ Win Rate", (ml.smartWinRate != null ? Math.round(ml.smartWinRate * 100) + "%" : "—"), `${ml.smartCount ?? 0} mixes`],
+      ["Default DJ Win Rate", (ml.defaultWinRate != null ? Math.round(ml.defaultWinRate * 100) + "%" : "—"), `${ml.defaultCount ?? 0} mixes`],
+      ["Early Skips (<10s)", ml.skipEarly ?? 0, `👍 ${ml.smooth ?? 0} · 👎 ${ml.clashing ?? 0}`],
+    ].map(([t, v, s]) => `<div class="card"><div class="muted">${esc(t)}</div><div class="kpiVal">${esc(v)}</div><div class="muted">${esc(s)}</div></div>`).join("");
+
+    $("modelMetaBox").textContent = mdl
+      ? `Active Model: v${mdl.version || "1"} · Val Accuracy: ${mdl.valAccuracy != null ? (mdl.valAccuracy * 100).toFixed(1) + "%" : "—"} · Samples: ${mdl.samples || "—"} · Updated: ${mdl.updatedAt || "—"}`
+      : "No automix_latest model uploaded yet.";
+
+    const songStats = ml.songStats || [];
+    $("songMixStatsBody").innerHTML = songStats.map((s) => `
+      <tr>
+        <td><b>${esc(s.fromTitle || s.fromId || "—")}</b> → ${esc(s.toTitle || s.toId || "—")}</td>
+        <td>${esc(s.count ?? 0)}</td>
+        <td>${esc(s.smooth ?? 0)}</td>
+        <td>${esc(s.clashing ?? 0)}</td>
+        <td>${esc(s.skipEarly ?? 0)}</td>
+        <td>${s.avgBpmDiff != null ? esc(Number(s.avgBpmDiff).toFixed(1)) : "—"}</td>
+      </tr>
+    `).join("") || '<tr><td colspan="6" class="muted">No per-song mix stats yet.</td></tr>';
+
+    const rows = (overview && overview.recentMixEvents) || [];
+    $("mixEventsBody").innerHTML = rows.map((r) => `
+      <tr>
+        <td>${esc(r.dj_mode || "—")}</td>
+        <td>${esc(r.style || "—")}</td>
+        <td>${esc(r.rating)}</td>
+        <td>${r.skip_early ? "Yes" : "No"}</td>
+        <td>${esc(r.bpm_a)} -&gt; ${esc(r.bpm_b)}</td>
+        <td>${esc(r.bpm_diff)}</td>
+        <td>${esc(r.crossfade_sec)}s</td>
+      </tr>
+    `).join("") || '<tr><td colspan="7" class="muted">No mix_events recorded yet.</td></tr>';
+  }
+
+  async function downloadExport(format) {
+    const res = await fetch("/api/admin?action=export_mix_events&format=" + format, {
+      headers: { Authorization: "Bearer " + getToken() },
+    });
+    if (!res.ok) { alert("Export failed: " + res.status); return; }
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = format === "jsonl" ? "mix_events.jsonl" : "mix_events.csv";
+    a.click();
+  }
+  $("exportCsvBtn").addEventListener("click", () => downloadExport("csv"));
+  $("exportJsonlBtn").addEventListener("click", () => downloadExport("jsonl"));
+  $("uploadModelInput").addEventListener("change", async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    try {
+      const model = JSON.parse(await file.text());
+      await api("/api/admin", { method: "POST", json: { action: "upload_model", model } });
+      alert("Uploaded automix_model.json to Firestore!");
+      await loadOverview();
+    } catch (e) {
+      alert("Upload failed: " + e.message);
+    }
+  });
+
+  // Tab 4: Monthly Wrapped & Missing Lyrics
+  function renderWrapped() {
+    const w = (overview && overview.wrapped) || {};
+    $("wrappedKpis").innerHTML = [
+      ["Active Users", w.activeUsers ?? 0, "Anonymous userHash count"],
+      ["Total Plays", w.totalPlays ?? 0, "Aggregated monthly_stats"],
+      ["Total Listening", (w.totalMinutes ?? 0) + " min", "Server-wide"],
+      ["Top Genres", (w.topGenres || []).length, "Tracked categories"],
+      ["Top Songs", (w.topSongs || []).length, "Ranked tracks"],
+    ].map(([t, v, s]) => `<div class="card"><div class="muted">${esc(t)}</div><div class="kpiVal">${esc(v)}</div><div class="muted">${esc(s)}</div></div>`).join("");
+
+    const hours = w.hoursHistogram || {};
+    let maxH = 1;
+    let peak = null;
+    for (let h = 0; h < 24; h++) {
+      const k = String(h).padStart(2, "0");
+      const val = Number(hours[k] || 0);
+      if (val > maxH) { maxH = val; peak = k; }
+    }
+    $("peakHourLbl").textContent = peak ? ("Peak hour: " + peak + ":00") : "No hourly data yet";
+    let bars = "";
+    for (let h = 0; h < 24; h++) {
+      const k = String(h).padStart(2, "0");
+      const val = Number(hours[k] || 0);
+      const pct = Math.max(4, Math.round((val / maxH) * 100));
+      bars += `<div class="hourBar" title="${k}:00 (${val})" style="height:${pct}%"></div>`;
+    }
+    $("hoursChart").innerHTML = bars;
+
+    const fmtMetric = (obj) => {
+      if (obj && obj.listenMs > 0) return Math.max(1, Math.round(obj.listenMs / 60000)) + " min";
+      return obj && (obj.count || obj.plays) ? (obj.count || obj.plays) : 0;
+    };
+
+    $("wrappedGenres").innerHTML = (w.topGenres || []).slice(0, 8).map((g) =>
+      `<div class="between" style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(g.name || g.genre)}</b><span class="muted">${esc(fmtMetric(g))}</span></div>`
+    ).join("") || '<div class="muted">No genre data yet.</div>';
+
+    const songsHtml = (w.topSongs || []).slice(0, 6).map((s, i) =>
+      `<div class="between" style="padding:5px 0;border-bottom:1px solid var(--line)"><span>#${i + 1} ${esc(s.title || s.name || s.videoId || s.id)}</span><span class="muted">${esc(fmtMetric(s))}</span></div>`
+    ).join("");
+    const artistsHtml = (w.topArtists || []).slice(0, 6).map((a, i) =>
+      `<div class="between" style="padding:5px 0;border-bottom:1px solid var(--line)"><span>#${i + 1} ${esc(a.name || a.artist)}</span><span class="muted">${esc(fmtMetric(a))}</span></div>`
+    ).join("");
+    $("wrappedTopLists").innerHTML = (songsHtml || '<div class="muted">No top songs yet.</div>') +
+      '<div style="height:10px"></div>' + (artistsHtml || '<div class="muted">No top artists yet.</div>');
+
+    const missRows = (overview && overview.missingLyrics) || [];
+    $("missingOnlineBody").innerHTML = missRows.map((m) => {
+      const safeId = String(m.id || "").replace(/[^A-Za-z0-9_-]/g, "");
+      return `
+      <tr>
+        <td><code>${esc(m.videoId)}</code></td>
+        <td>${esc(m.title || "—")}</td>
+        <td>${esc(m.artist || "—")}</td>
+        <td><span class="pill">${esc(m.reason || "not_found")}</span></td>
+        <td><span class="pill ${m.status === "resolved" ? "ok" : "warn"}">${esc(m.status)}</span></td>
+        <td class="row">
+          <button type="button" data-resolve-id="${esc(safeId)}" data-resolve-status="resolved">Resolve</button>
+          <button type="button" data-resolve-id="${esc(safeId)}" data-resolve-status="ignored">Ignore</button>
+        </td>
+      </tr>`;
+    }).join("") || '<tr><td colspan="6" class="muted">No online missing lyrics reports yet.</td></tr>';
+  }
+
+  $("missingOnlineBody").addEventListener("click", async (ev) => {
+    const btn = ev.target && ev.target.closest("button[data-resolve-id]");
+    if (!btn) return;
+    const id = btn.getAttribute("data-resolve-id") || "";
+    const status = btn.getAttribute("data-resolve-status") || "resolved";
+    if (!id) return;
+    try {
+      await api("/api/admin", { method: "POST", json: { action: "resolve_missing", id, status } });
+      await loadOverview();
+    } catch (e) { alert("Update failed: " + e.message); }
+  });
+
+  function renderIssues() {
+    const rows = (overview && overview.issueReports) || [];
+    $("issuesTableBody").innerHTML = rows.map((r) => {
+      const safeId = String(r.id || "").replace(/[^A-Za-z0-9_-]/g, "");
+      return `
+      <tr>
+        <td><div>${esc((r.createdAt || "").slice(0, 16).replace("T", " "))}</div><span class="muted">${esc(r.os || "")} ${esc(r.edition || "")} v${esc(r.appVersion || "0.1")}</span></td>
+        <td><span class="pill">${esc(r.category)}</span></td>
+        <td><b>${esc(r.title)}</b><div class="muted" style="white-space:pre-wrap;max-width:340px">${esc(r.message)}</div></td>
+        <td>
+          <select id="iss_st_${esc(safeId)}">
+            ${["open", "in_progress", "resolved", "closed"].map((st) => `<option value="${st}" ${r.status === st ? "selected" : ""}>${st}</option>`).join("")}
+          </select>
+        </td>
+        <td><input id="iss_note_${esc(safeId)}" type="text" value="${esc(r.adminNote || "")}" placeholder="Admin note..." style="min-width:160px"></td>
+        <td><button type="button" class="primary" data-save-issue="${esc(safeId)}">Save</button></td>
+      </tr>`;
+    }).join("") || '<tr><td colspan="6" class="muted">No issue reports yet.</td></tr>';
+  }
+
+  $("issuesTableBody").addEventListener("click", async (ev) => {
+    const btn = ev.target && ev.target.closest("button[data-save-issue]");
+    if (!btn) return;
+    const id = btn.getAttribute("data-save-issue") || "";
+    if (!id) return;
+    const statusEl = $("iss_st_" + id);
+    const noteEl = $("iss_note_" + id);
+    const status = statusEl ? statusEl.value : "resolved";
+    const adminNote = noteEl ? noteEl.value : "";
+    try {
+      await api("/api/admin", { method: "POST", json: { action: "update_issue", id, status, adminNote } });
+      await loadOverview();
+    } catch (e) { alert("Save issue failed: " + e.message); }
+  });
+
+  function parseTsv(text) {
+    const rawLines = text.split(/\r?\n/).filter((l) => l.trim());
+    const hasFiveColHeader = rawLines[0] && rawLines[0].startsWith("videoId\t");
+    tsvRows = rawLines.filter((l) => !l.startsWith("timestamp\t") && !l.startsWith("videoId\t")).map((l) => {
+      const cols = l.split("\t");
+      if (hasFiveColHeader || cols.length === 5) {
+        return { ts: cols[0] || "", status: cols[4] || "NO_LYRICS", title: cols[1] || "", artist: cols[2] || "", videoId: cols[3] ? cols[3] + "s" : "", detail: "Local TSV" };
+      }
+      return { ts: cols[0] || "", status: cols[1] || "", title: cols[2] || "", artist: cols[3] || "", videoId: cols[4] || "", detail: cols[5] || "" };
+    });
+    renderTsvTable();
+  }
+  function renderTsvTable() {
+    const f = $("tsvStatusFilter").value;
+    const rows = tsvRows.filter((r) => f === "ALL" || r.status === f);
+    $("tsvTableBody").innerHTML = rows.slice(0, 200).map((r) => `
+      <tr>
+        <td>${esc(r.ts)}</td>
+        <td><span class="pill ${r.status === "NO_LYRICS" ? "warn" : "bad"}">${esc(r.status)}</span></td>
+        <td>${esc(r.title)}</td>
+        <td>${esc(r.artist)}</td>
+        <td>${esc(r.videoId)}</td>
+        <td class="muted">${esc(r.detail)}</td>
+      </tr>
+    `).join("") || '<tr><td colspan="6" class="muted">Choose or drop a .zenith_missing_lyrics.tsv file above.</td></tr>';
+  }
+  $("tsvStatusFilter").addEventListener("change", renderTsvTable);
+  $("tsvFileInput").addEventListener("change", async (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (f) parseTsv(await f.text());
+  });
+  $("tsvDropZone").addEventListener("dragover", (e) => e.preventDefault());
+  $("tsvDropZone").addEventListener("drop", async (e) => {
+    e.preventDefault();
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) parseTsv(await f.text());
+  });
+
+  // Tab 5: Patches & v1.0 Release
+  function renderPatch() {
+    const r = (overview && overview.appRelease) || {};
+    const dl = r.downloadUrls || {};
+    const hp = r.hotPatch || {};
+    $("relAppVersion").value = r.appVersion || "0.9.0";
+    $("relMinSupportedVersion").value = r.minSupportedVersion || "0.9.0";
+    $("relPatchVersion").value = r.patchVersion || "";
+    $("relReleasePage").value = r.releasePage || "https://github.com/spyXD/Lyrisp/releases/latest";
+    $("relReleaseNotes").value = r.releaseNotes || "";
+    $("relMandatory").checked = Boolean(r.mandatory);
+    $("hpSlangUrl").value = hp.slangDictUrl || "";
+    $("hpEngineUrl").value = hp.enginePyUrl || "";
+    $("hpEngineSha").value = hp.enginePySha256 || "";
+    $("hpModelUrl").value = hp.automixModelUrl || "";
+    $("dlWinStd").value = dl.windows_standard || "";
+    $("dlWinDel").value = dl.windows_deluxe || "";
+    $("dlMacArmStd").value = dl.macos_arm_standard || "";
+    $("dlMacArmDel").value = dl.macos_arm_deluxe || "";
+    $("dlMacIntel").value = dl.macos_intel || "";
+    renderActiveSessions();
+  }
+
+  function renderActiveSessions() {
+    const list = (overview && overview.activeSessions) || [];
+    $("activeSessionsCount").textContent = list.length + (list.length === 1 ? " device" : " devices");
+    $("activeSessionsBody").innerHTML = list.map((s) => {
+      const safeSid = String(s.sid || "").replace(/[^a-fA-F0-9]/g, "");
+      const badge = s.isCurrent ? ' <span class="pill ok">This Device</span>' : "";
+      return `
+      <tr>
+        <td><b>${esc(s.device)}</b>${badge}</td>
+        <td><code>${esc(s.ip)}</code> <span class="muted">${esc(s.location)}</span></td>
+        <td class="muted">${esc((s.createdAt || "").slice(0, 16).replace("T", " "))}</td>
+        <td class="muted">${esc((s.lastSeenAt || "").slice(0, 16).replace("T", " "))}</td>
+        <td><button type="button" data-kick-sid="${esc(safeSid)}" data-is-cur="${s.isCurrent ? "1" : "0"}">${s.isCurrent ? "Sign Out" : "Kick"}</button></td>
+      </tr>`;
+    }).join("") || '<tr><td colspan="5" class="muted">No active device sessions recorded yet (sign in again to register this device).</td></tr>';
+  }
+
+  $("activeSessionsBody").addEventListener("click", async (ev) => {
+    const btn = ev.target && ev.target.closest("button[data-kick-sid]");
+    if (!btn) return;
+    const sid = btn.getAttribute("data-kick-sid") || "";
+    const isCur = btn.getAttribute("data-is-cur") === "1";
+    if (!sid) return;
+    if (!confirm(isCur ? "Sign out this device?" : "Kick this device out of Admin?")) return;
+    try {
+      await api("/api/admin", { method: "POST", json: { action: "revoke_session", sid } });
+      if (isCur) {
+        setToken("");
+        showGate("Signed out.");
+      } else {
+        await loadOverview();
+      }
+    } catch (e) {
+      alert("Kick failed: " + e.message);
+    }
+  });
+  $("publishReleaseBtn").addEventListener("click", async () => {
+    const release = {
+      appVersion: $("relAppVersion").value.trim(),
+      minSupportedVersion: $("relMinSupportedVersion").value.trim() || "0.9.0",
+      patchVersion: $("relPatchVersion").value.trim(),
+      mandatory: $("relMandatory").checked,
+      releaseNotes: $("relReleaseNotes").value.trim(),
+      releasePage: $("relReleasePage").value.trim(),
+      downloadUrls: {
+        windows_standard: $("dlWinStd").value.trim(),
+        windows_deluxe: $("dlWinDel").value.trim(),
+        macos_arm_standard: $("dlMacArmStd").value.trim(),
+        macos_arm_deluxe: $("dlMacArmDel").value.trim(),
+        macos_intel: $("dlMacIntel").value.trim(),
+      },
+      hotPatch: {
+        version: $("relPatchVersion").value.trim(),
+        slangDictUrl: $("hpSlangUrl").value.trim(),
+        enginePyUrl: $("hpEngineUrl").value.trim(),
+        enginePySha256: $("hpEngineSha").value.trim(),
+        automixModelUrl: $("hpModelUrl").value.trim(),
+      },
+    };
+    try {
+      await api("/api/admin", { method: "POST", json: { action: "publish_release", release } });
+      alert("Published Online Update to Firestore!");
+      await loadOverview();
+    } catch (e) {
+      alert("Publish failed: " + e.message);
+    }
+  });
+
+  $("genStrongPassBtn").addEventListener("click", () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*-_";
+    const bytes = new Uint8Array(18);
+    crypto.getRandomValues(bytes);
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 1) out += chars[bytes[i] % chars.length];
+    // Ensure at least 1 letter + 1 digit
+    out = "Z" + out.slice(1, 17) + "7";
+    $("newAdminPass").value = out;
+    $("confirmAdminPass").value = out;
+    $("changePassStatus").textContent = "Generated password (save this somewhere safe!): " + out;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(out).catch(() => {});
+    }
+  });
+
+  $("revokeAllBtn").addEventListener("click", async () => {
+    if (!confirm("Sign out ALL admin sessions on every device?")) return;
+    try {
+      await api("/api/admin", { method: "POST", json: { action: "revoke_sessions" } });
+      setToken("");
+      showGate("All sessions revoked. Please sign in again.");
+    } catch (e) {
+      alert("Revoke failed: " + e.message);
+    }
+  });
+
+  $("changePassForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const cur = $("curAdminPass").value;
+    const next = $("newAdminPass").value;
+    const conf = $("confirmAdminPass").value;
+    if (next !== conf) {
+      $("changePassStatus").textContent = "New passwords do not match.";
+      return;
+    }
+    if (next.length < 12 || !/[A-Za-z]/.test(next) || !/[0-9]/.test(next)) {
+      $("changePassStatus").textContent = "Password must be at least 12 characters with letters and numbers.";
+      return;
+    }
+    $("changePassBtn").disabled = true;
+    $("changePassStatus").textContent = "Updating password & revoking old sessions in Firestore...";
+    try {
+      const res = await api("/api/admin", { method: "POST", json: { action: "set_password", currentPassword: cur, newPassword: next } });
+      if (res && res.token) setToken(res.token);
+      $("curAdminPass").value = "";
+      $("newAdminPass").value = "";
+      $("confirmAdminPass").value = "";
+      $("changePassStatus").textContent = "Password updated & all old sessions revoked! Remember to remove old ADMIN_PASSWORD in Vercel Env.";
+      await loadOverview();
+    } catch (e) {
+      $("changePassStatus").textContent = e.status === 403 ? "Current password is incorrect." : ("Failed: " + e.message);
+    } finally {
+      $("changePassBtn").disabled = false;
+    }
+  });
+
+  loadOverview();
+})();
+</script>
+</body>
+</html>

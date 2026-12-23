@@ -1,0 +1,189 @@
+name: "macOS Desktop DMG (Lyrisp)"
+
+on:
+  push:
+    branches: [main, master]
+    tags:
+      - 'macos-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos-dmg:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch_label: Intel
+            runner: macos-15-intel
+          - arch_label: AppleSilicon
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      ZENITH_SKIP_ANDROID: "true"
+      ANDROID_HOME: ""
+      ANDROID_SDK_ROOT: ""
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Generate macOS .icns icon from lyrisp-icon.png
+        run: |
+          set -e
+          ICON_PNG="desktopOriginal/src/main/resources/lyrisp-icon.png"
+          ICONSET="/tmp/LyrispIcon.iconset"
+          rm -rf "$ICONSET"
+          mkdir -p "$ICONSET"
+          sips -z 16 16     "$ICON_PNG" --out "$ICONSET/icon_16x16.png"
+          sips -z 32 32     "$ICON_PNG" --out "$ICONSET/icon_16x16@2x.png"
+          sips -z 32 32     "$ICON_PNG" --out "$ICONSET/icon_32x32.png"
+          sips -z 64 64     "$ICON_PNG" --out "$ICONSET/icon_32x32@2x.png"
+          sips -z 128 128   "$ICON_PNG" --out "$ICONSET/icon_128x128.png"
+          sips -z 256 256   "$ICON_PNG" --out "$ICONSET/icon_128x128@2x.png"
+          sips -z 256 256   "$ICON_PNG" --out "$ICONSET/icon_256x256.png"
+          sips -z 512 512   "$ICON_PNG" --out "$ICONSET/icon_256x256@2x.png"
+          iconutil -c icns "$ICONSET" -o "desktopOriginal/src/main/resources/lyrisp-icon.icns"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Setup uv (for relocatable standalone Python)
+        uses: astral-sh/setup-uv@v5
+
+      - name: Build macOS .app (${{ matrix.arch_label }})
+        run: |
+          chmod +x gradlew
+          ./gradlew :desktopOriginal:createDistributable --no-daemon -PskipAndroid=true
+
+      - name: Package macOS Standard & Deluxe DMG + ZIP (${{ matrix.arch_label }})
+        run: |
+          set -e
+          ARCH_LABEL="${{ matrix.arch_label }}"
+          APP_SRC="desktopOriginal/build/compose/binaries/main/app/Lyrisp.app"
+
+          uv python install 3.11 --install-dir py-base
+          PY_EXE_FOUND="$(find py-base \( -name "python3.11" -o -name "python3" \) \( -type f -o -type l \) | head -n 1)"
+          if [ -z "$PY_EXE_FOUND" ]; then
+            echo "ERROR: Standalone python3 not found in py-base"
+            find py-base -maxdepth 4
+            exit 1
+          fi
+          PY_BASE_DIR="$(dirname "$(dirname "$PY_EXE_FOUND")")"
+          echo "Using standalone Python at: $PY_BASE_DIR"
+
+          if [ "$ARCH_LABEL" = "Intel" ]; then
+            EDITIONS="Standard"
+          else
+            EDITIONS="Standard Deluxe"
+          fi
+
+          mkdir -p release-files
+          for ED in $EDITIONS; do
+            if [ "$ARCH_LABEL" = "Intel" ]; then
+              OUT_BASE="Lyrisp-macOS-Intel"
+              BUNDLE="macos-bundle-Intel"
+            else
+              OUT_BASE="Lyrisp-macOS-AppleSilicon-${ED}"
+              BUNDLE="macos-bundle-${ED}"
+            fi
+
+            DMG_STAGE="dmg-stage-${ED}"
+            rm -rf "$BUNDLE" "$DMG_STAGE"
+            mkdir -p "$BUNDLE/pc-audio-engine" "$DMG_STAGE"
+
+            cp -R "$APP_SRC" "$BUNDLE/Lyrisp.app"
+            RES_ENG="$BUNDLE/Lyrisp.app/Contents/Resources/pc-audio-engine"
+            mkdir -p "$RES_ENG"
+
+            if [ "$ED" = "Deluxe" ]; then
+              EDITION_JSON='{"edition":"deluxe"}'
+            else
+              EDITION_JSON='{"edition":"standard"}'
+            fi
+
+            for DEST in "$BUNDLE/pc-audio-engine" "$RES_ENG"; do
+              cp pc-audio-engine/engine.py pc-audio-engine/slang_dict.json pc-audio-engine/bundle_models.py pc-audio-engine/requirements.txt pc-audio-engine/requirements-lite.txt "$DEST/"
+              if [ -f pc-audio-engine/run_mac.sh ]; then
+                cp pc-audio-engine/run_mac.sh "$DEST/"
+                chmod +x "$DEST/run_mac.sh"
+              fi
+              printf '%s\n' "$EDITION_JSON" > "$DEST/edition.json"
+            done
+
+            # Embed relocatable Python + packages (+ AI models for Deluxe) inside .app bundle
+            cp -R "$PY_BASE_DIR" "$RES_ENG/python"
+            PY_BIN="$RES_ENG/python/bin/python3"
+            if [ "$ED" = "Deluxe" ]; then
+              uv pip install --system --break-system-packages --python "$PY_BIN" --no-cache torch torchaudio torchvision
+              uv pip install --system --break-system-packages --python "$PY_BIN" --no-cache -r pc-audio-engine/requirements.txt
+              "$PY_BIN" "$RES_ENG/bundle_models.py" "$RES_ENG/models"
+            else
+              uv pip install --system --break-system-packages --python "$PY_BIN" --no-cache -r pc-audio-engine/requirements-lite.txt
+            fi
+            find "$RES_ENG/python" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "$RES_ENG/python/lib/python3.11/site-packages/torch/include" "$RES_ENG/python/lib/python3.11/site-packages/torch/test" 2>/dev/null || true
+
+            if [ -f run_lyrisp_mac.sh ]; then
+              cp run_lyrisp_mac.sh "$BUNDLE/"
+              chmod +x "$BUNDLE/run_lyrisp_mac.sh"
+            fi
+            if [ -f README_MAC.md ]; then
+              cp README_MAC.md "$BUNDLE/"
+            fi
+
+            codesign --force --deep --sign - "$BUNDLE/Lyrisp.app"
+
+            cp -R "$BUNDLE/Lyrisp.app" "$DMG_STAGE/Lyrisp.app"
+            ln -s /Applications "$DMG_STAGE/Applications"
+            hdiutil create -volname "Lyrisp" -srcfolder "$DMG_STAGE" -ov -format UDZO "release-files/${OUT_BASE}.dmg"
+            cp "release-files/${OUT_BASE}.dmg" "$BUNDLE/"
+            ditto -c -k --sequesterRsrc --keepParent "$BUNDLE" "release-files/${OUT_BASE}.zip"
+          done
+
+      - name: Upload macOS Intel Artifact
+        if: matrix.arch_label == 'Intel'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lyrisp-macOS-Intel
+          path: macos-bundle-Intel/
+          retention-days: 30
+
+      - name: Upload macOS Apple Silicon Standard Artifact
+        if: matrix.arch_label == 'AppleSilicon'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lyrisp-macOS-AppleSilicon-Standard
+          path: macos-bundle-Standard/
+          retention-days: 30
+
+      - name: Upload macOS Apple Silicon Deluxe Artifact
+        if: matrix.arch_label == 'AppleSilicon'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lyrisp-macOS-AppleSilicon-Deluxe
+          path: macos-bundle-Deluxe/
+          retention-days: 30
+
+      - name: Publish to GitHub Release (desktop-latest)
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view desktop-latest >/dev/null 2>&1; then
+            gh release create desktop-latest --title "Lyrisp Desktop (Latest)" --notes "Automated desktop builds (Standard & Deluxe editions for Windows and macOS)." --latest || true
+            sleep 2
+          fi
+          gh release upload desktop-latest release-files/* --clobber
