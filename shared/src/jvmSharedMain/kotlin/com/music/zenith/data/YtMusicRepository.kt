@@ -335,15 +335,20 @@ object YtMusicRepository {
                     }
                 }
             val regional = EXPLORE_BROWSE_IDS.map { id -> id to async { runCatching { shelvesOf(id) } } }
-            val global = async {
-                runCatching {
-                    InnertubeParser.parseHome(Innertube.browseCharts("ZZ"))
-                        .map { it.copy(title = "${it.title} (Global)") }
+            val intlCountry = if (Innertube.currentRegion.equals("US", ignoreCase = true)) null else "US"
+            val intl = async {
+                if (intlCountry == null) {
+                    Result.success(emptyList())
+                } else {
+                    runCatching {
+                        InnertubeParser.parseHome(Innertube.browseCharts(intlCountry))
+                            .map { it.copy(title = "${it.title} ($intlCountry)") }
+                    }
                 }
             }
             val newReleases = regional.first { it.first == NEW_RELEASES_BROWSE_ID }.second
             async { latestSingleItems(newReleases.await().getOrDefault(emptyList())).forEach { lookup(it) } }
-            val pages = (regional.map { it.second } + global).awaitAll()
+            val pages = (regional.map { it.second } + intl).awaitAll()
             val tracks = latestSingleItems(mergeExploreShelves(pages))
                 .map { lookup(it) }
                 .awaitAll()

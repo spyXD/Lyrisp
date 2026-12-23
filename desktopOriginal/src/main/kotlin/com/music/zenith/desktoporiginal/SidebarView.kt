@@ -58,10 +58,14 @@ internal val SidebarSpringSpec = spring<Dp>(
 @Composable
 fun SidebarView(
     session: ZenithSessionState,
+    targetTotalWidth: Dp = 244.dp,
     onLoadNewReleases: () -> Unit,
 ) {
+    val resolvedTarget = targetTotalWidth.coerceIn(204.dp, 272.dp)
+    val cardWidth = (resolvedTarget - 12.dp).coerceAtLeast(188.dp)
+    val wideSidebar = resolvedTarget >= 252.dp
     val sidebarWidth by animateDpAsState(
-        targetValue = if (session.sidebarOpen) 244.dp else 0.dp,
+        targetValue = if (session.sidebarOpen) resolvedTarget else 0.dp,
         animationSpec = SidebarSpringSpec,
     )
 
@@ -78,7 +82,7 @@ fun SidebarView(
         Column(
             modifier = Modifier
                 .wrapContentWidth(align = Alignment.End, unbounded = true)
-                .width(232.dp)
+                .width(cardWidth)
                 .fillMaxHeight()
                 .liquidGlass(
                     hazeState = session.mainHaze,
@@ -88,15 +92,15 @@ fun SidebarView(
                     blurRadius = 12.dp,
                     elevation = 14.dp,
                 )
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(if (wideSidebar) 16.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (wideSidebar) 10.dp else 8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Lyrisp", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Lyrisp", color = Color.White, fontSize = if (wideSidebar) 24.sp else 22.sp, fontWeight = FontWeight.Bold)
                 IconButton(
                     onClick = { session.sidebarOpen = false },
                     modifier = Modifier.size(30.dp).glassJelly().pcHoverHighlight(CircleShape),
@@ -248,6 +252,7 @@ private fun SidebarNavItem(label: String, icon: ImageVector, selected: Boolean, 
 @Composable
 fun FloatingCenterNavPill(
     session: ZenithSessionState,
+    availableWidth: Dp = 1280.dp,
     onLoadNewReleases: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -290,7 +295,7 @@ fun FloatingCenterNavPill(
             targetValue = travelDelta,
             animationSpec = spring(dampingRatio = 0.7f, stiffness = 250f),
         )
-        val tabWidth = 94.dp
+        val tabWidth = ((availableWidth - 260.dp) / 3.2f).coerceIn(66.dp, 98.dp)
 
         Row(
             modifier = Modifier

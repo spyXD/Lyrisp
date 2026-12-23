@@ -139,6 +139,22 @@ import androidx.compose.foundation.border
  */
 val PAGE_GUTTER = 16.dp
 
+/** Current effective horizontal gutter inside responsive pages (falls back to [PAGE_GUTTER]). */
+val LocalPageGutter = compositionLocalOf { PAGE_GUTTER }
+
+@androidx.compose.runtime.Composable
+fun currentPageGutter(): Dp = LocalPageGutter.current
+
+/** Dynamic horizontal page gutter that scales cleanly from phone/narrow (`16.dp`) up to wide desktop (`32.dp`). */
+fun pageGutter(available: Dp): Dp {
+    if (available <= 680.dp) return PAGE_GUTTER
+    val extra = ((available.value - 680f) / 760f).coerceIn(0f, 1f) * 16f
+    return (16f + extra).dp
+}
+
+/** Dynamic spacing between horizontal shelf cards. */
+fun shelfGap(available: Dp): Dp = if (available >= 960.dp) 18.dp else 14.dp
+
 /**
  * The inset the floating chrome sits at: the mini player, the tab bar and the
  * top bar's controls. The same as [PAGE_GUTTER], so the bars' edges line up
@@ -184,6 +200,50 @@ val FLOATING_BAR_MAX_WIDTH = 440.dp
  * showing: enough to say the row scrolls without a card being half a card.
  */
 val SHELF_CARD_WIDTH = 150.dp
+
+/**
+ * Responsive square card width for carousels: stays at [SHELF_CARD_WIDTH] on phones/narrow windows,
+ * then grows smoothly across desktop window widths (targeting ~3.5 cols small -> ~4.5 cols medium -> ~5.3 cols
+ * on FHD matching Apple Music Desktop -> ~6+ cols ultrawide).
+ */
+fun shelfCardWidth(available: Dp): Dp {
+    if (available <= 500.dp) return SHELF_CARD_WIDTH
+    val targetCols = when {
+        available < 760.dp -> 2.85f + (available.value - 500f) / 260f * 0.85f
+        available < 1120.dp -> 3.70f + (available.value - 760f) / 360f * 0.95f
+        available < 1600.dp -> 4.65f + (available.value - 1120f) / 480f * 0.70f
+        else -> 5.35f + ((available.value - 1600f) / 600f).coerceAtMost(1.15f)
+    }
+    val gutter = pageGutter(available)
+    val gap = shelfGap(available)
+    val usable = (available - gutter * 2).coerceAtLeast(300.dp)
+    return ((usable - gap * (targetCols - 1f)) / targetCols).coerceIn(150.dp, 285.dp)
+}
+
+/** Responsive music video card width matching [shelfCardWidth] height rhythm. */
+fun videoCardWidth(available: Dp): Dp =
+    if (VideoThumbnails.square) shelfCardWidth(available) else (shelfCardWidth(available) * 1.62f).coerceIn(248.dp, 430.dp)
+
+/** Responsive wide editorial/banner card width (1 + peek on mobile, 2 + peek on desktop). */
+fun editorialCardWidth(available: Dp): Dp {
+    val gutter = pageGutter(available)
+    if (available < 700.dp) return (available - gutter - 36.dp).coerceAtLeast(240.dp)
+    val gap = shelfGap(available)
+    val usable = (available - gutter * 2).coerceAtLeast(420.dp)
+    val cols = when {
+        available < 1200.dp -> 2.15f
+        available < 1650.dp -> 2.35f
+        else -> 2.85f
+    }
+    return ((usable - gap * (cols - 1f)) / cols).coerceIn(320.dp, 680.dp)
+}
+
+/** Responsive Speed Dial column count so tiles stay crisp squares on any window size. */
+fun speedDialGridColumns(available: Dp): Int = when {
+    available < 720.dp -> 3
+    available < 1160.dp -> 4
+    else -> 5
+}
 
 /**
  * A track's thumbnail box at [height]: square for a song, 16:9 at the same
@@ -233,7 +293,18 @@ const val HERO_CARD_RATIO = 0.92f
  * Height follows from [HERO_CARD_RATIO], so the card keeps its shape at any
  * width.
  */
-fun heroCardWidth(available: Dp): Dp = minOf(available * HERO_CARD_FRACTION, HERO_CARD_MAX_WIDTH)
+fun heroCardWidth(available: Dp): Dp {
+    if (available <= 540.dp) return minOf(available * HERO_CARD_FRACTION, HERO_CARD_MAX_WIDTH)
+    val targetCols = when {
+        available < 860.dp -> 2.25f + (available.value - 540f) / 320f * 0.65f
+        available < 1300.dp -> 2.90f + (available.value - 860f) / 440f * 0.70f
+        else -> 3.60f + ((available.value - 1300f) / 500f).coerceAtMost(0.85f)
+    }
+    val gutter = pageGutter(available)
+    val gap = shelfGap(available)
+    val usable = (available - gutter * 2).coerceAtLeast(320.dp)
+    return ((usable - gap * (targetCols - 1f)) / targetCols).coerceIn(260.dp, 410.dp)
+}
 
 /** Share of the row a page of tracks takes, so the next page peeks in past it. */
 private const val TRACK_COLUMN_FRACTION = 0.88f
@@ -259,8 +330,18 @@ private val TRACK_COLUMN_MAX_WIDTH = 400.dp
  * by Home's Recents, an artist's Top songs, and the skeletons that stand in for
  * them, which have to agree to the pixel or the page jumps when the data lands.
  */
-fun trackColumnWidth(available: Dp): Dp =
-    minOf(available * TRACK_COLUMN_FRACTION, TRACK_COLUMN_MAX_WIDTH)
+fun trackColumnWidth(available: Dp): Dp {
+    if (available < 680.dp) return minOf(available * TRACK_COLUMN_FRACTION, TRACK_COLUMN_MAX_WIDTH)
+    val gutter = pageGutter(available)
+    val gap = 14.dp
+    val usable = (available - gutter * 2).coerceAtLeast(420.dp)
+    val cols = when {
+        available < 1080.dp -> 2.08f
+        available < 1560.dp -> 2.95f
+        else -> 3.18f
+    }
+    return ((usable - gap * (cols - 1f)) / cols).coerceIn(310.dp, 500.dp)
+}
 
 /** How many cards sit across a library grid row, and how wide each lands. */
 data class LibraryGridSpec(val columns: Int, val cardWidth: Dp)
@@ -303,9 +384,11 @@ private const val LIBRARY_GRID_MAX_COLUMNS = 5
  * whether the row it's in scrolls or not. See `LibraryGridShelf`.
  */
 fun libraryGrid(available: Dp): LibraryGridSpec {
-    val raw = ((available + LIBRARY_GRID_SPACING) / (LIBRARY_GRID_MIN_CARD_WIDTH + LIBRARY_GRID_SPACING))
+    val targetMin = if (available >= 960.dp) 185.dp else LIBRARY_GRID_MIN_CARD_WIDTH
+    val maxCols = if (available >= 1200.dp) 6 else LIBRARY_GRID_MAX_COLUMNS
+    val raw = ((available + LIBRARY_GRID_SPACING) / (targetMin + LIBRARY_GRID_SPACING))
         .toInt()
-    val columns = raw.coerceIn(LIBRARY_GRID_MIN_COLUMNS, LIBRARY_GRID_MAX_COLUMNS)
+    val columns = raw.coerceIn(LIBRARY_GRID_MIN_COLUMNS, maxCols)
     val cardWidth = (available - LIBRARY_GRID_SPACING * (columns - 1)) / columns
     return LibraryGridSpec(columns, cardWidth)
 }

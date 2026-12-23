@@ -416,26 +416,44 @@ fun NowPlayingView(
             }
         } else {
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (isSplit) Modifier
-                    else Modifier.padding(start = 40.dp, end = 40.dp, top = 40.dp, bottom = 64.dp),
-                ),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            val compactW = maxWidth < 920.dp
+            val winW = maxWidth
+            val winH = maxHeight
+            val compactNarrowSplit = isSplit && winW < 740.dp
+            val compactH = winH < 640.dp
+            val outerHorizPad = when {
+                winW < 760.dp -> 20.dp
+                winW >= 1400.dp -> 48.dp
+                else -> 36.dp
+            }
+            val topSafePad = if (compactH) 28.dp else 44.dp
+            val bottomSafePad = if (compactH) 62.dp else 72.dp
+
+            // Centered single-mode artwork size (scales smoothly from small window up to fullscreen!)
             val adaptiveArtSize = minOf(
-                maxHeight * 0.48f,
-                if (isSplit) maxWidth * 0.30f else maxWidth * 0.45f,
-            ).coerceIn(200.dp, 360.dp)
+                (winH - bottomSafePad - topSafePad - 210.dp).coerceAtLeast(130.dp),
+                winW * 0.44f,
+            ).coerceIn(136.dp, 400.dp)
+
+            // Split-mode square artwork & aligned controls column width (Apple Music Web / Desktop layout)
+            val leftPaneAvailW = (winW * 0.46f - outerHorizPad - 20.dp).coerceAtLeast(220.dp)
+            val leftPaneAvailH = (winH - topSafePad - bottomSafePad).coerceAtLeast(240.dp)
+            val splitColumnSize = minOf(
+                leftPaneAvailW * 0.84f,
+                (leftPaneAvailH - if (compactH) 185.dp else 206.dp).coerceAtLeast(128.dp),
+            ).coerceIn(136.dp, 520.dp)
+
+            val singleColumnW = minOf(adaptiveArtSize + 36.dp, winW - outerHorizPad * 2).coerceIn(260.dp, 480.dp)
+
             val coverSize by animateDpAsState(
-                if (session.isPlaying) adaptiveArtSize else (adaptiveArtSize - 20.dp).coerceAtLeast(180.dp),
+                if (session.isPlaying) adaptiveArtSize else (adaptiveArtSize - 16.dp).coerceAtLeast(130.dp),
                 animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
             )
             val activeCanvasKey = "${active.song.videoId}|${active.song.albumName.orEmpty()}"
             val activeMotionFrame = if (session.loadedCanvasVideoId == activeCanvasKey) motionFrame else null
 
-            val coverStage: @Composable (Modifier) -> Unit = { mod ->
+            val coverStage: @Composable (Modifier, Dp) -> Unit = { mod, targetDp ->
                 MobileCoverTransitionStage(
                     trackId = active.id,
                     artUrl = artUrl,
@@ -445,13 +463,14 @@ fun NowPlayingView(
                     mixingFromUrl = hiResArt(session.mixingFromSong?.thumbnailUrl),
                     mixTargetUrl = hiResArt(session.mixTargetSong?.thumbnailUrl),
                     direction = session.trackSwitchDirection,
-                    coverSize = coverSize,
-                    isSplit = isSplit,
+                    coverSize = targetDp,
+                    isSplit = false,
                     modifier = mod,
                 )
             }
 
-            val controlsBlock: @Composable () -> Unit = {
+            val controlsBlock: @Composable (Boolean) -> Unit = { ultraCompact ->
+                val tight = ultraCompact || compactH
                 Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -463,19 +482,34 @@ fun NowPlayingView(
                                 LaunchedEffect(active.song.videoId) {
                                     activeYtInfo = SongInfoCache.getOrLoad(active.song)
                                 }
-                                Text(active.song.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(active.song.artist, color = Color.White.copy(alpha = 0.72f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                activeYtInfo?.views?.let { rawViews ->
-                                    val viewsText = "${compactCount(rawViews)} ${uiText("การดู", "views")}"
-                                    val yearPart = activeYtInfo?.releaseYear?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
-                                    Text(
-                                        "$viewsText$yearPart",
-                                        color = Color.White.copy(alpha = 0.50f),
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(top = 2.dp),
-                                    )
+                                Text(
+                                    active.song.title,
+                                    color = Color.White,
+                                    fontSize = if (tight) 17.sp else 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    active.song.artist,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = if (tight) 13.5.sp else 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!tight) {
+                                    activeYtInfo?.views?.let { rawViews ->
+                                        val viewsText = "${compactCount(rawViews)} ${uiText("การดู", "views")}"
+                                        val yearPart = activeYtInfo?.releaseYear?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+                                        Text(
+                                            "$viewsText$yearPart",
+                                            color = Color.White.copy(alpha = 0.50f),
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(top = 2.dp),
+                                        )
+                                    }
                                 }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -483,20 +517,20 @@ fun NowPlayingView(
                                     onClick = {
                                         session.favoriteIds = if (isFav) session.favoriteIds - active.song.videoId else session.favoriteIds + active.song.videoId
                                     },
-                                    modifier = Modifier.pcHoverHighlight(CircleShape),
+                                    modifier = Modifier.size(if (tight) 34.dp else 40.dp).pcHoverHighlight(CircleShape),
                                 ) {
-                                    Icon(if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder, contentDescription = "Favorite", tint = Color.White)
+                                    Icon(if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder, contentDescription = "Favorite", tint = Color.White, modifier = Modifier.size(if (tight) 20.dp else 22.dp))
                                 }
                                 IconButton(
                                     onClick = { session.toggleOverlay(ActiveOverlay.MORE_OPTIONS) },
-                                    modifier = Modifier.pcHoverHighlight(CircleShape),
+                                    modifier = Modifier.size(if (tight) 34.dp else 40.dp).pcHoverHighlight(CircleShape),
                                 ) {
-                                    Icon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = Color.White)
+                                    Icon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = Color.White, modifier = Modifier.size(if (tight) 20.dp else 22.dp))
                                 }
                             }
                         }
 
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(if (tight) 6.dp else 10.dp))
 
                         IsolatedNowPlayingSeekSection(
                             positionSecProvider = { session.positionSec },
@@ -522,7 +556,7 @@ fun NowPlayingView(
                             },
                         )
 
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(if (tight) 8.dp else 14.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -535,39 +569,39 @@ fun NowPlayingView(
                                     session.automixEnabled = next
                                     onAutomixToggle(next)
                                 },
-                                modifier = Modifier.glassJelly().pcHoverHighlight(CircleShape),
+                                modifier = Modifier.size(if (tight) 34.dp else 40.dp).glassJelly().pcHoverHighlight(CircleShape),
                             ) {
-                                Icon(Icons.Rounded.GraphicEq, contentDescription = "AutoMix", tint = if (session.automixEnabled) Color.White else Color.White.copy(alpha = 0.35f), modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.GraphicEq, contentDescription = "AutoMix", tint = if (session.automixEnabled) Color.White else Color.White.copy(alpha = 0.35f), modifier = Modifier.size(if (tight) 18.dp else 20.dp))
                             }
                             IconButton(
                                 enabled = session.queue.isNotEmpty(),
                                 onClick = onPrev,
-                                modifier = Modifier.glassJelly().pcHoverHighlight(CircleShape),
+                                modifier = Modifier.size(if (tight) 38.dp else 44.dp).glassJelly().pcHoverHighlight(CircleShape),
                             ) {
-                                Icon(Icons.Rounded.FastRewind, contentDescription = "Prev", tint = Color.White, modifier = Modifier.size(36.dp))
+                                Icon(Icons.Rounded.FastRewind, contentDescription = "Prev", tint = Color.White, modifier = Modifier.size(if (tight) 28.dp else 34.dp))
                             }
                             IconButton(
                                 onClick = onPlayPause,
-                                modifier = Modifier.size(56.dp).glassJelly().pcHoverHighlight(CircleShape),
+                                modifier = Modifier.size(if (tight) 46.dp else 54.dp).glassJelly().pcHoverHighlight(CircleShape),
                             ) {
-                                Icon(if (session.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play/Pause", tint = Color.White, modifier = Modifier.size(46.dp))
+                                Icon(if (session.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play/Pause", tint = Color.White, modifier = Modifier.size(if (tight) 38.dp else 44.dp))
                             }
                             IconButton(
                                 enabled = session.queue.isNotEmpty(),
                                 onClick = onNext,
-                                modifier = Modifier.glassJelly().pcHoverHighlight(CircleShape),
+                                modifier = Modifier.size(if (tight) 38.dp else 44.dp).glassJelly().pcHoverHighlight(CircleShape),
                             ) {
-                                Icon(Icons.Rounded.FastForward, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(36.dp))
+                                Icon(Icons.Rounded.FastForward, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(if (tight) 28.dp else 34.dp))
                             }
                             IconButton(
                                 onClick = { session.toggleOverlay(ActiveOverlay.EQ_10BAND) },
-                                modifier = Modifier.glassJelly().pcHoverHighlight(CircleShape),
+                                modifier = Modifier.size(if (tight) 34.dp else 40.dp).glassJelly().pcHoverHighlight(CircleShape),
                             ) {
-                                Icon(Icons.Rounded.Equalizer, contentDescription = "EQ", tint = if (session.eqPreset != "Flat") AppleRed else Color.White.copy(alpha = 0.55f), modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Equalizer, contentDescription = "EQ", tint = if (session.eqPreset != "Flat") AppleRed else Color.White.copy(alpha = 0.55f), modifier = Modifier.size(if (tight) 18.dp else 20.dp))
                             }
                         }
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(if (tight) 6.dp else 12.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -581,61 +615,298 @@ fun NowPlayingView(
                     }
             }
 
+            val rightPaneContent: @Composable () -> Unit = {
+                AnimatedContent(targetState = session.rightMode) { mode ->
+                    when (mode) {
+                        PlayerRightMode.LYRICS -> AppleWordSyncedLyricsView(
+                            lines = session.lyrics,
+                            romanized = if (session.showPronunciation) session.romanizedLines else emptyList(),
+                            translated = if (session.showTranslation) session.translatedLines else emptyList(),
+                            loading = session.lyricsLoading,
+                            sourceLabel = session.lyricsSource?.label ?: session.lyricsPrefs.lyricsSource?.label,
+                            positionMsProvider = { smoothPosMsState.longValue },
+                            onSeekMs = { ms -> onSeekSec(ms / 1000.0) },
+                            onProviderClick = {
+                                session.closeOverlays()
+                                session.showLyricsProviderDialog = true
+                            },
+                        )
+                        PlayerRightMode.QUEUE -> Column(modifier = Modifier.fillMaxSize()) {
+                            var showHistoryTab by remember { mutableStateOf(false) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)) {
+                                    Text(
+                                        if (showHistoryTab) uiText("เล่นล่าสุด", "Recently Played") else uiText("กำลังเล่นถัดไป", "Continue Playing"),
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        if (showHistoryTab) {
+                                            "${uiText("ประวัติ", "History")} · ${session.history.size}/50"
+                                        } else if (session.autoplayEnabled) {
+                                            uiText("กำลังเล่น + อีก ${maxOf(0, session.queue.size - 1)} เพลง (คิว 10 เพลง)", "Playing + ${maxOf(0, session.queue.size - 1)} upcoming (10-slot window)")
+                                        } else {
+                                            "${uiText("คิวกำหนดเอง", "Manual Queue")} · ${session.queue.size}"
+                                        },
+                                        color = Color.White.copy(alpha = 0.6f),
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (session.autoplayEnabled) Color.White else Color(0x2BFFFFFF))
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                            .clickable { session.autoplayEnabled = !session.autoplayEnabled }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.AllInclusive, contentDescription = "Autoplay", tint = if (session.autoplayEnabled) Color.Black else Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (session.automixEnabled) Color.White else Color(0x2BFFFFFF))
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                            .clickable {
+                                                val next = !session.automixEnabled
+                                                session.automixEnabled = next
+                                                onAutomixToggle(next)
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.GraphicEq, contentDescription = "AutoMix", tint = if (session.automixEnabled) Color.Black else Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                    if (session.automixEnabled && winW >= 820.dp) {
+                                        val isDeluxeActive = (session.editionName.equals("deluxe", ignoreCase = true) || session.editionName.equals("pro", ignoreCase = true)) && session.proInstalled
+                                        val smartDjActive = session.smartDjEnabled && isDeluxeActive
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .liquidGlass(
+                                                    hazeState = session.playerHaze,
+                                                    shape = CircleShape,
+                                                    tint = if (smartDjActive) AppleRed else Color(0xFF1C1C24),
+                                                    tintAlpha = if (smartDjActive) 0.42f else 0.24f,
+                                                    blurRadius = 10.dp,
+                                                    elevation = 2.dp,
+                                                )
+                                                .pointerHoverIcon(PointerIcon.Hand)
+                                                .clickable {
+                                                    if (isDeluxeActive) {
+                                                        session.onSmartDjToggle(!session.smartDjEnabled)
+                                                    } else {
+                                                        session.closeOverlays()
+                                                        session.showSettingsDialog = true
+                                                    }
+                                                }
+                                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (smartDjActive) Icons.Rounded.AutoAwesome else Icons.Rounded.Tune,
+                                                contentDescription = if (smartDjActive) "Smart DJ (AI 4-Stem)" else "Default DJ (Lite DSP)",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Text(
+                                                text = if (smartDjActive) "Smart DJ" else "Default DJ",
+                                                color = Color.White,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            QueueTabTogglePill(
+                                showHistory = showHistoryTab,
+                                upNextCount = session.queue.size.coerceAtMost(10),
+                                historyCount = session.history.size,
+                                hazeState = session.playerHaze,
+                                onSelect = { showHistoryTab = it },
+                                modifier = Modifier.padding(bottom = 12.dp),
+                            )
+                            if (!showHistoryTab) {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    itemsIndexed(session.queue, key = { _, q -> q.id }) { idx, item ->
+                                        ReorderableQueueRow(
+                                            item = item,
+                                            index = idx,
+                                            currentIndex = session.currentIndex,
+                                            queueSize = session.queue.size,
+                                            artSize = 44.dp,
+                                            showStemsTag = true,
+                                            onPlayIdx = onPlayQueueIdx,
+                                            onMove = onMoveQueueItem,
+                                            onMoreClick = { session.openSongMenu(item.song) },
+                                        )
+                                        HorizontalDivider(color = Color(0x16FFFFFF))
+                                    }
+                                }
+                            } else if (session.history.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("No recently played tracks yet", color = Color.White.copy(alpha = 0.55f), fontSize = 14.sp)
+                                }
+                            } else {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    itemsIndexed(session.history, key = { idx, q -> "hist_${q.id}_$idx" }) { _, item ->
+                                        QueueHistoryRow(
+                                            item = item,
+                                            artSize = 44.dp,
+                                            onClick = {
+                                                val insertIdx = (session.currentIndex + 1).coerceIn(0, session.queue.size)
+                                                session.queue.add(
+                                                    insertIdx,
+                                                    QueueItem(
+                                                        id = "${item.song.videoId}_${System.nanoTime()}",
+                                                        song = item.song,
+                                                        bpm = item.bpm,
+                                                    ),
+                                                )
+                                                onPlayQueueIdx(insertIdx)
+                                            },
+                                        )
+                                        HorizontalDivider(color = Color(0x16FFFFFF))
+                                    }
+                                }
+                            }
+                        }
+                        PlayerRightMode.NONE -> {}
+                    }
+                }
+            }
+
             if (!isSplit) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = outerHorizPad, end = outerHorizPad, top = topSafePad, bottom = bottomSafePad),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Column(
-                        modifier = Modifier.width(460.dp).fillMaxHeight(),
+                        modifier = Modifier.width(singleColumnW),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        coverStage(Modifier.size(coverSize))
-                        Spacer(Modifier.height(24.dp))
-                        controlsBlock()
+                        coverStage(Modifier.size(coverSize), coverSize)
+                        Spacer(Modifier.height(if (compactH) 14.dp else 22.dp))
+                        controlsBlock(false)
                     }
                 }
-            } else {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // LEFT ~50%: Full-bleed vertical album art with horizontal feathering + lower-left dark scrim
+            } else if (compactNarrowSplit) {
+                // Compact stacked split layout when window is shrunk narrower than 740dp: zero clipping or overlap!
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 20.dp, end = 20.dp, top = 36.dp, bottom = bottomSafePad),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(end = if (session.rightMode == PlayerRightMode.LYRICS) 56.dp else 0.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        coverStage(Modifier.size(56.dp), 56.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(active.song.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(active.song.artist, color = Color.White.copy(alpha = 0.72f), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(enabled = session.queue.isNotEmpty(), onClick = onPrev, modifier = Modifier.size(34.dp).glassJelly().pcHoverHighlight(CircleShape)) {
+                            Icon(Icons.Rounded.FastRewind, contentDescription = "Prev", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = onPlayPause, modifier = Modifier.size(38.dp).glassJelly().pcHoverHighlight(CircleShape)) {
+                            Icon(if (session.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play/Pause", tint = Color.White, modifier = Modifier.size(26.dp))
+                        }
+                        IconButton(enabled = session.queue.isNotEmpty(), onClick = onNext, modifier = Modifier.size(34.dp).glassJelly().pcHoverHighlight(CircleShape)) {
+                            Icon(Icons.Rounded.FastForward, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = { session.toggleOverlay(ActiveOverlay.MORE_OPTIONS) }, modifier = Modifier.size(32.dp).pcHoverHighlight(CircleShape)) {
+                            Icon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.50f)
-                            .fillMaxHeight()
-                            .align(Alignment.CenterStart),
-                    ) {
-                        coverStage(Modifier.fillMaxSize())
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(end = if (session.rightMode == PlayerRightMode.LYRICS) 54.dp else 0.dp)
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = Brush.verticalGradient(
                                         0.00f to Color.Transparent,
-                                        0.40f to Color.Transparent,
-                                        0.68f to Color.Black.copy(alpha = 0.28f),
-                                        1.00f to Color.Black.copy(alpha = 0.72f),
+                                        0.10f to Color.Black,
+                                        0.86f to Color.Black,
+                                        1.00f to Color.Transparent,
                                     ),
-                                ),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .padding(start = 32.dp, end = 48.dp, bottom = 28.dp),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            },
+                    ) {
+                        rightPaneContent()
+                    }
+                    IsolatedNowPlayingSeekSection(
+                        positionSecProvider = { session.positionSec },
+                        durationSecProvider = { session.durationSec },
+                        onSeekSec = onSeekSec,
+                        statusBadge = {
+                            DynamicAudioStatusBadge(
+                                isMixing = session.isMixing,
+                                pendingMixTitle = session.pendingPlayIdx?.takeIf { it != session.currentIndex }?.let { session.queue.getOrNull(it)?.song?.title },
+                                mixProgress = session.mixProgress,
+                                spatialEnabled = session.spatialEnabled,
+                                spatialLayout = session.spatialLayout,
+                                audioQuality = session.audioQuality.label,
+                                stemsReady = active.stemsReady,
+                                playable = active.playable,
+                                vocalVolume = session.vocalVolume,
+                                singExpanded = session.showSingSlider,
+                                onClick = {
+                                    session.closeOverlays()
+                                    session.showPipelineDialog = true
+                                },
+                            )
+                        },
+                    )
+                }
+            } else {
+                // Apple Music Desktop Split View: Centered crisp rounded square artwork (uncropped!) aligned pixel-for-pixel with controls underneath, completely clear of the bottom chrome bar!
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(0.46f)
+                            .fillMaxHeight()
+                            .padding(start = outerHorizPad, end = 16.dp, top = topSafePad, bottom = bottomSafePad),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            modifier = Modifier.width(splitColumnSize),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            controlsBlock()
+                            coverStage(Modifier.size(splitColumnSize), splitColumnSize)
+                            Spacer(Modifier.height(if (compactH) 12.dp else 18.dp))
+                            controlsBlock(splitColumnSize < 260.dp)
                         }
                     }
 
-                    // RIGHT ~54%: Synced Lyrics / Queue overlapping into feathered transition zone with vertical fade mask
+                    val rightSideEndPad = if (session.rightMode == PlayerRightMode.LYRICS) 74.dp else outerHorizPad
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.54f)
+                            .weight(0.54f)
                             .fillMaxHeight()
-                            .align(Alignment.CenterEnd)
-                            .padding(top = 54.dp, bottom = 64.dp, start = 18.dp, end = 40.dp)
+                            .padding(top = topSafePad + 6.dp, bottom = bottomSafePad, start = 16.dp, end = rightSideEndPad)
                             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                             .drawWithContent {
                                 drawContent()
@@ -650,175 +921,11 @@ fun NowPlayingView(
                                 )
                             },
                     ) {
-                        AnimatedContent(targetState = session.rightMode) { mode ->
-                            when (mode) {
-                                PlayerRightMode.LYRICS -> AppleWordSyncedLyricsView(
-                                    lines = session.lyrics,
-                                    romanized = if (session.showPronunciation) session.romanizedLines else emptyList(),
-                                    translated = if (session.showTranslation) session.translatedLines else emptyList(),
-                                    loading = session.lyricsLoading,
-                                    sourceLabel = session.lyricsSource?.label ?: session.lyricsPrefs.lyricsSource?.label,
-                                    positionMsProvider = { smoothPosMsState.longValue },
-                                    onSeekMs = { ms -> onSeekSec(ms / 1000.0) },
-                                    onProviderClick = {
-                                        session.closeOverlays()
-                                        session.showLyricsProviderDialog = true
-                                    },
-                                )
-                                PlayerRightMode.QUEUE -> Column(modifier = Modifier.fillMaxSize()) {
-                                    var showHistoryTab by remember { mutableStateOf(false) }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column {
-                                            Text(
-                                                if (showHistoryTab) uiText("เล่นล่าสุด", "Recently Played") else uiText("กำลังเล่นถัดไป", "Continue Playing"),
-                                                color = Color.White,
-                                                fontSize = 18.sp,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                            Text(
-                                                if (showHistoryTab) {
-                                                    "${uiText("ประวัติ", "History")} · ${session.history.size}/50"
-                                                } else if (session.autoplayEnabled) {
-                                                    uiText("กำลังเล่น + อีก ${maxOf(0, session.queue.size - 1)} เพลง (คิว 10 เพลง)", "Playing + ${maxOf(0, session.queue.size - 1)} upcoming (10-slot window)")
-                                                } else {
-                                                    "${uiText("คิวกำหนดเอง", "Manual Queue")} · ${session.queue.size}"
-                                                },
-                                                color = Color.White.copy(alpha = 0.6f),
-                                                fontSize = 13.sp,
-                                            )
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(if (session.autoplayEnabled) Color.White else Color(0x2BFFFFFF))
-                                                    .pointerHoverIcon(PointerIcon.Hand)
-                                                    .clickable { session.autoplayEnabled = !session.autoplayEnabled }
-                                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                                            ) {
-                                                Icon(Icons.Rounded.AllInclusive, contentDescription = "Autoplay", tint = if (session.autoplayEnabled) Color.Black else Color.White, modifier = Modifier.size(18.dp))
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(if (session.automixEnabled) Color.White else Color(0x2BFFFFFF))
-                                                    .pointerHoverIcon(PointerIcon.Hand)
-                                                    .clickable {
-                                                        val next = !session.automixEnabled
-                                                        session.automixEnabled = next
-                                                        onAutomixToggle(next)
-                                                    }
-                                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                                            ) {
-                                                Icon(Icons.Rounded.GraphicEq, contentDescription = "AutoMix", tint = if (session.automixEnabled) Color.Black else Color.White, modifier = Modifier.size(18.dp))
-                                            }
-                                            if (session.automixEnabled) {
-                                                val isDeluxeActive = (session.editionName.equals("deluxe", ignoreCase = true) || session.editionName.equals("pro", ignoreCase = true)) && session.proInstalled
-                                                val smartDjActive = session.smartDjEnabled && isDeluxeActive
-                                                Row(
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .liquidGlass(
-                                                            hazeState = session.playerHaze,
-                                                            shape = CircleShape,
-                                                            tint = if (smartDjActive) AppleRed else Color(0xFF1C1C24),
-                                                            tintAlpha = if (smartDjActive) 0.42f else 0.24f,
-                                                            blurRadius = 10.dp,
-                                                            elevation = 2.dp,
-                                                        )
-                                                        .pointerHoverIcon(PointerIcon.Hand)
-                                                        .clickable {
-                                                            if (isDeluxeActive) {
-                                                                session.onSmartDjToggle(!session.smartDjEnabled)
-                                                            } else {
-                                                                session.closeOverlays()
-                                                                session.showSettingsDialog = true
-                                                            }
-                                                        }
-                                                        .padding(horizontal = 11.dp, vertical = 6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (smartDjActive) Icons.Rounded.AutoAwesome else Icons.Rounded.Tune,
-                                                        contentDescription = if (smartDjActive) "Smart DJ (AI 4-Stem)" else "Default DJ (Lite DSP)",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(14.dp),
-                                                    )
-                                                    Text(
-                                                        text = if (smartDjActive) "Smart DJ" else "Default DJ",
-                                                        color = Color.White,
-                                                        fontSize = 11.5.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    QueueTabTogglePill(
-                                        showHistory = showHistoryTab,
-                                        upNextCount = session.queue.size.coerceAtMost(10),
-                                        historyCount = session.history.size,
-                                        hazeState = session.playerHaze,
-                                        onSelect = { showHistoryTab = it },
-                                        modifier = Modifier.padding(bottom = 12.dp),
-                                    )
-                                    if (!showHistoryTab) {
-                                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            itemsIndexed(session.queue, key = { _, q -> q.id }) { idx, item ->
-                                                ReorderableQueueRow(
-                                                    item = item,
-                                                    index = idx,
-                                                    currentIndex = session.currentIndex,
-                                                    queueSize = session.queue.size,
-                                                    artSize = 44.dp,
-                                                    showStemsTag = true,
-                                                    onPlayIdx = onPlayQueueIdx,
-                                                    onMove = onMoveQueueItem,
-                                                    onMoreClick = { session.openSongMenu(item.song) },
-                                                )
-                                                HorizontalDivider(color = Color(0x16FFFFFF))
-                                            }
-                                        }
-                                    } else if (session.history.isEmpty()) {
-                                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                            Text("No recently played tracks yet", color = Color.White.copy(alpha = 0.55f), fontSize = 14.sp)
-                                        }
-                                    } else {
-                                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            itemsIndexed(session.history, key = { idx, q -> "hist_${q.id}_$idx" }) { _, item ->
-                                                QueueHistoryRow(
-                                                    item = item,
-                                                    artSize = 44.dp,
-                                                    onClick = {
-                                                        val insertIdx = (session.currentIndex + 1).coerceIn(0, session.queue.size)
-                                                        session.queue.add(
-                                                            insertIdx,
-                                                            QueueItem(
-                                                                id = "${item.song.videoId}_${System.nanoTime()}",
-                                                                song = item.song,
-                                                                bpm = item.bpm,
-                                                            ),
-                                                        )
-                                                        onPlayQueueIdx(insertIdx)
-                                                    },
-                                                )
-                                                HorizontalDivider(color = Color(0x16FFFFFF))
-                                            }
-                                        }
-                                    }
-                                }
-                                PlayerRightMode.NONE -> {}
-                                }
-                            }
-                        }
+                        rightPaneContent()
                     }
                 }
             }
+        }
         }
 
         // 5. BOTTOM BAR: Minimal Karaoke Player Bar OR Normal Mode Bottom Controls
@@ -901,12 +1008,14 @@ fun NowPlayingView(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 44.dp, vertical = 18.dp),
+                .padding(horizontal = 28.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(end = 12.dp)
                     .pcHoverHighlight(CircleShape)
                     .clickable {
                         val opening = session.activeOverlay != ActiveOverlay.AUDIO_OUTPUT
@@ -919,7 +1028,7 @@ fun NowPlayingView(
             ) {
                 Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
                 Text(
-                    session.activeOutputName.take(32) + if (session.spatialEnabled) " · Spatial ${session.spatialLayout}" else "",
+                    session.activeOutputName + if (session.spatialEnabled) " · Spatial ${session.spatialLayout}" else "",
                     color = Color.White.copy(alpha = 0.78f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,

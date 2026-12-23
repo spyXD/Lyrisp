@@ -82,6 +82,11 @@ import com.music.zenith.ui.components.instantPressClickable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.layout.BoxWithConstraints
 import com.music.zenith.ui.components.ShelfRow
+import com.music.zenith.ui.components.currentPageGutter
+import com.music.zenith.ui.components.editorialCardWidth
+import com.music.zenith.ui.components.shelfCardWidth
+import com.music.zenith.ui.components.shelfGap
+import com.music.zenith.ui.components.videoCardWidth
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
@@ -516,11 +521,17 @@ private fun ReleaseGridShelf(
 ) {
     val columns = remember(shelf.items) { shelf.items.chunked(2) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cardWidth = (maxWidth - PAGE_GUTTER - 64.dp) / 2
+        val gutter = currentPageGutter()
+        val gap = shelfGap(maxWidth)
+        val cardWidth = if (maxWidth < 700.dp) {
+            (maxWidth - gutter - 64.dp) / 2
+        } else {
+            shelfCardWidth(maxWidth)
+        }
         ShelfRow(
             state = rememberShelfListState("new-releases:grid:${shelf.title}"),
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = gutter),
+            horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
             itemsIndexed(
                 columns,
@@ -558,11 +569,13 @@ private fun ReleaseVideoShelf(
     isPlaying: Boolean,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cardWidth = maxWidth - PAGE_GUTTER - 33.dp
+        val gutter = currentPageGutter()
+        val gap = shelfGap(maxWidth)
+        val cardWidth = if (maxWidth < 700.dp) maxWidth - gutter - 33.dp else editorialCardWidth(maxWidth)
         ShelfRow(
             state = rememberShelfListState("new-releases:video:${shelf.title}"),
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = gutter),
+            horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
             itemsIndexed(
                 shelf.items,

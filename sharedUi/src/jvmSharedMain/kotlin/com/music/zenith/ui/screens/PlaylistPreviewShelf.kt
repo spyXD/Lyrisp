@@ -45,6 +45,9 @@ import com.music.zenith.data.model.Song
 import com.music.zenith.data.model.artworkAt
 import com.music.zenith.ui.components.PAGE_GUTTER
 import com.music.zenith.ui.components.ShelfRow
+import com.music.zenith.ui.components.currentPageGutter
+import com.music.zenith.ui.components.editorialCardWidth
+import com.music.zenith.ui.components.shelfGap
 import com.music.zenith.ui.components.thumbnailBorder
 
 /** Shelf yang dirender sebagai kartu playlist + 3 lagu, seperti di YouTube Music. */
@@ -85,11 +88,12 @@ internal fun PlaylistPreviewShelf(
             subtitle = localizeShelfSubtitle(shelf.subtitle),
         )
         BoxWithConstraints {
-            // Kartu berikutnya sedikit mengintip di kanan.
-            val cardWidth = (maxWidth - PAGE_GUTTER - 40.dp).coerceAtLeast(240.dp)
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
+            val cardWidth = editorialCardWidth(maxWidth)
             ShelfRow(
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
                 items(shelf.items) { item ->
                     PlaylistPreviewCard(
@@ -110,9 +114,10 @@ internal fun PlaylistPreviewShelf(
 
 @Composable
 private fun PlaylistPreviewHeader(title: String, subtitle: String) {
+    val gutter = currentPageGutter()
     Column(
         modifier = Modifier
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
+            .padding(horizontal = gutter, vertical = 10.dp)
             .fillMaxWidth(),
     ) {
         if (subtitle.isNotBlank()) {

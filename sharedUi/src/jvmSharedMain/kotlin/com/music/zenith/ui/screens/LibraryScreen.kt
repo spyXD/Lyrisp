@@ -64,8 +64,11 @@ import com.music.zenith.ui.components.PAGE_GUTTER
 import com.music.zenith.ui.components.PullToRefresh
 import com.music.zenith.ui.components.SHELF_CARD_WIDTH
 import com.music.zenith.ui.components.PinnedGridSkeleton
+import com.music.zenith.ui.components.currentPageGutter
 import com.music.zenith.ui.components.libraryGrid
 import com.music.zenith.ui.components.librarySkeleton
+import com.music.zenith.ui.components.shelfCardWidth
+import com.music.zenith.ui.components.shelfGap
 
 /**
  * The signed-in library: the saved collections, as shelves of cards.
@@ -491,22 +494,27 @@ internal fun LibraryGridShelf(
             onShowAll = onShowAll.takeIf { shelf.items.size + leadingCount > LIBRARY_ROW_MAX_ITEMS },
             trailing = headerAction,
         )
-        ShelfRow(
-            state = rememberShelfListState("library:${shelf.title}"),
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
-        ) {
-            itemsIndexed(leadingCards) { _, card ->
-                card(Modifier.width(SHELF_CARD_WIDTH))
-            }
-            itemsIndexed(visibleItems) { index, item ->
-                ShelfCard(
-                    item = item,
-                    onClick = { onItemClick(item) },
-                    onLongPress = { onItemLongPress(item) },
-                    modifier = Modifier.shelfStagger(index).width(SHELF_CARD_WIDTH),
-                    isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
-                )
+        BoxWithConstraints {
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
+            val cardWidth = shelfCardWidth(maxWidth)
+            ShelfRow(
+                state = rememberShelfListState("library:${shelf.title}"),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                itemsIndexed(leadingCards) { _, card ->
+                    card(Modifier.width(cardWidth))
+                }
+                itemsIndexed(visibleItems) { index, item ->
+                    ShelfCard(
+                        item = item,
+                        onClick = { onItemClick(item) },
+                        onLongPress = { onItemLongPress(item) },
+                        modifier = Modifier.shelfStagger(index).width(cardWidth),
+                        isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
+                    )
+                }
             }
         }
     }
@@ -600,22 +608,27 @@ private fun LibraryRowShelf(
             subtitle = shelf.subtitle,
             onShowAll = onShowAll.takeIf { shelf.items.size + leadingCount > LIBRARY_ROW_SHELF_MAX },
         )
-        ShelfRow(
-            state = rememberShelfListState("library:${shelf.title}"),
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
-        ) {
-            itemsIndexed(leadingCards) { _, card ->
-                card(Modifier.width(SHELF_CARD_WIDTH))
-            }
-            itemsIndexed(visibleItems) { index, item ->
-                ShelfCard(
-                    item = item,
-                    onClick = { onItemClick(item) },
-                    onLongPress = { onItemLongPress(item) },
-                    modifier = Modifier.shelfStagger(index).width(SHELF_CARD_WIDTH),
-                    isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
-                )
+        BoxWithConstraints {
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
+            val cardWidth = shelfCardWidth(maxWidth)
+            ShelfRow(
+                state = rememberShelfListState("library:${shelf.title}"),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                itemsIndexed(leadingCards) { _, card ->
+                    card(Modifier.width(cardWidth))
+                }
+                itemsIndexed(visibleItems) { index, item ->
+                    ShelfCard(
+                        item = item,
+                        onClick = { onItemClick(item) },
+                        onLongPress = { onItemLongPress(item) },
+                        modifier = Modifier.shelfStagger(index).width(cardWidth),
+                        isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
+                    )
+                }
             }
         }
     }

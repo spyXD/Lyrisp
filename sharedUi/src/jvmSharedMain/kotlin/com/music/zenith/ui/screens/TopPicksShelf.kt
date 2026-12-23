@@ -118,6 +118,10 @@ import com.music.zenith.data.model.TopPickMood
 import com.music.zenith.data.model.artworkAt
 import com.music.zenith.sharedui.resources.*
 import com.music.zenith.ui.components.PAGE_GUTTER
+import com.music.zenith.ui.components.currentPageGutter
+import com.music.zenith.ui.components.pageGutter
+import com.music.zenith.ui.components.shelfCardWidth
+import com.music.zenith.ui.components.shelfGap
 import com.music.zenith.ui.components.rememberBlurredBackdrop
 import com.music.zenith.ui.components.ShelfRow
 import com.music.zenith.ui.components.shelfStagger
@@ -167,7 +171,18 @@ private val TopPickCorner = 20.dp
 
 private val TopPickShape = RoundedCornerShape(TopPickCorner)
 
-private fun topPickWidth(available: Dp): Dp = minOf(available * TOP_PICK_FRACTION, TOP_PICK_MAX_WIDTH)
+private fun topPickWidth(available: Dp): Dp {
+    if (available <= 540.dp) return minOf(available * TOP_PICK_FRACTION, TOP_PICK_MAX_WIDTH)
+    val targetCols = when {
+        available < 860.dp -> 2.35f + (available.value - 540f) / 320f * 0.70f
+        available < 1300.dp -> 3.05f + (available.value - 860f) / 440f * 0.75f
+        else -> 3.80f + ((available.value - 1300f) / 500f).coerceAtMost(0.70f)
+    }
+    val gutter = pageGutter(available)
+    val gap = shelfGap(available)
+    val usable = (available - gutter * 2).coerceAtLeast(320.dp)
+    return ((usable - gap * (targetCols - 1f)) / targetCols).coerceIn(245.dp, 380.dp)
+}
 
 @Composable
 internal fun TopPicksShelf(
@@ -191,11 +206,13 @@ internal fun TopPicksShelf(
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(stringResource(Res.string.top_picks_for_you))
         BoxWithConstraints {
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
             val cardWidth = topPickWidth(maxWidth)
             PausedWhileScrolling(rowState) {
                 ShelfRow(
-                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(horizontal = gutter),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
                     state = rowState,
                 ) {
                     itemsIndexed(picks, key = { index, pick -> "$index:${pick.kind}:${pick.title}" }) { index, pick ->
@@ -246,10 +263,12 @@ fun LazyListScope.topPicksSkeleton() {
         Column(Modifier.padding(bottom = 26.dp)) {
             SectionHeaderSkeleton()
             BoxWithConstraints {
+                val gutter = currentPageGutter()
+                val gap = shelfGap(maxWidth)
                 val cardWidth = topPickWidth(maxWidth)
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(horizontal = gutter),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
                     userScrollEnabled = false,
                 ) {
                     items(2) {
@@ -2365,13 +2384,18 @@ internal fun FindYourMoodShelf(onClick: (TopPickMood, String) -> Unit, onShowAll
     val rowState = rememberLazyListState()
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(stringResource(Res.string.find_your_mood), onShowAll = onShowAll)
-        ShelfRow(
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            state = rowState,
-        ) {
-            items(TopPickMood.entries.filter { it.isCoreMood }, key = { it.name }) { mood ->
-                MoodTile(mood, onClick, Modifier.width(SHELF_CARD_WIDTH))
+        BoxWithConstraints {
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
+            val cardWidth = shelfCardWidth(maxWidth)
+            ShelfRow(
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                state = rowState,
+            ) {
+                items(TopPickMood.entries.filter { it.isCoreMood }, key = { it.name }) { mood ->
+                    MoodTile(mood, onClick, Modifier.width(cardWidth))
+                }
             }
         }
     }

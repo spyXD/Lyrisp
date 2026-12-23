@@ -49,10 +49,14 @@ import com.music.zenith.data.model.Song
 import com.music.zenith.data.model.UiState
 import com.music.zenith.data.model.withoutItemsOn
 import com.music.zenith.ui.components.MessageState
+import com.music.zenith.ui.components.LocalPageGutter
 import com.music.zenith.ui.components.PAGE_GUTTER
 import com.music.zenith.ui.components.PullToRefresh
 import com.music.zenith.ui.components.EditorialShelfSkeleton
 import com.music.zenith.ui.components.SectionHeaderSkeleton
+import com.music.zenith.ui.components.currentPageGutter
+import com.music.zenith.ui.components.pageGutter
+import androidx.compose.runtime.CompositionLocalProvider
 import com.music.zenith.ui.components.ShelfSkeleton
 import com.music.zenith.ui.components.ShimmerBox
 import com.music.zenith.ui.components.SongRowSkeleton
@@ -117,6 +121,8 @@ fun ExploreScreen(
         modifier = modifier,
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalPageGutter provides pageGutter(maxWidth)) {
+                val gutter = currentPageGutter()
             LazyColumn(
                 state = listState,
                 // The heading sits where Home's does: the whole page is lifted
@@ -140,8 +146,8 @@ fun ExploreScreen(
                             // 14dp under the title, the same gap Library leaves
                             // above its first card (8dp title + 6dp Replay row).
                             modifier = Modifier.padding(
-                                start = PAGE_GUTTER,
-                                end = PAGE_GUTTER,
+                                start = gutter,
+                                end = gutter,
                                 top = 8.dp,
                                 bottom = 14.dp,
                             ),
@@ -207,6 +213,7 @@ fun ExploreScreen(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -217,10 +224,11 @@ private fun MoodGenreRow(
     columns: Int,
     onCategoryClick: (MoodGenre) -> Unit,
 ) {
+    val gutter = currentPageGutter()
     Row(
         horizontalArrangement = Arrangement.spacedBy(MOOD_SPACING),
         modifier = Modifier
-            .padding(horizontal = PAGE_GUTTER)
+            .padding(horizontal = gutter)
             .padding(bottom = MOOD_SPACING),
     ) {
         row.forEach { item ->
@@ -391,8 +399,10 @@ private const val MOOD_MAX_COLUMNS = 6
 private val MOOD_SHUFFLE_SEED = kotlin.random.Random.nextLong()
 
 private fun moodColumns(available: Dp): Int {
-    val row = available - PAGE_GUTTER * 2
-    return ((row + MOOD_SPACING) / (MOOD_MIN_CARD_WIDTH + MOOD_SPACING)).toInt().coerceIn(2, MOOD_MAX_COLUMNS)
+    val gutter = pageGutter(available)
+    val row = available - gutter * 2
+    val minCardW = if (available >= 960.dp) 248.dp else MOOD_MIN_CARD_WIDTH
+    return ((row + MOOD_SPACING) / (minCardW + MOOD_SPACING)).toInt().coerceIn(2, 4.coerceAtLeast(if (available >= 1500.dp) 5 else 4))
 }
 
 /** The column count the mood and genre grid uses for a list [available] wide. */

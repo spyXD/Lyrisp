@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.FilterNone
-import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -43,7 +42,6 @@ import androidx.compose.ui.window.WindowState
 fun WindowScope.ZenithWindowChrome(
     windowState: WindowState,
     isFullscreen: Boolean,
-    onToggleFullscreen: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -80,11 +78,6 @@ fun WindowScope.ZenithWindowChrome(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ChromeIconButton(
-                icon = Icons.Rounded.Fullscreen,
-                contentDescription = "Fullscreen (F11)",
-                onClick = onToggleFullscreen,
-            )
             ChromeIconButton(
                 icon = Icons.Rounded.Remove,
                 contentDescription = "Minimize",

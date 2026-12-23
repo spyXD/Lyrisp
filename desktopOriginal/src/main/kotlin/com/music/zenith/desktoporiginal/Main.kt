@@ -16,6 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -104,6 +105,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import org.jetbrains.skia.Image as SkiaImage
+import java.awt.Cursor
+import java.awt.Dimension
+import java.awt.KeyEventDispatcher
+import java.awt.KeyboardFocusManager
+import java.awt.MouseInfo
+import java.awt.Rectangle
+import java.awt.Toolkit
 import java.net.URLEncoder
 import java.util.UUID
 import kotlin.random.Random
@@ -133,13 +141,30 @@ fun main() {
         }
 
         val session = remember { ZenithSessionState() }
+        remember {
+            Innertube.appLanguage = { session.pcSettings.appLanguage.code }
+            true
+        }
+        val initialWinSize = remember {
+            val screen = runCatching { Toolkit.getDefaultToolkit().screenSize }.getOrNull()
+            if (screen != null && screen.width > 0 && screen.height > 0) {
+                DpSize(
+                    width = minOf(1360f, screen.width * 0.88f).coerceAtLeast(820f).dp,
+                    height = minOf(860f, screen.height * 0.86f).coerceAtLeast(560f).dp,
+                )
+            } else {
+                DpSize(1280.dp, 820.dp)
+            }
+        }
         val windowState = rememberWindowState(
-            size = DpSize(1280.dp, 820.dp),
+            size = initialWinSize,
             position = WindowPosition.Aligned(Alignment.Center),
         )
         var preFullscreenPlacement by remember { mutableStateOf(WindowPlacement.Floating) }
         val keyHandlerRef = remember { java.util.concurrent.atomic.AtomicReference<((KeyEvent) -> Boolean)?>(null) }
         val newReleasesRef = remember { java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null) }
+        val awtWindowRef = remember { java.util.concurrent.atomic.AtomicReference<java.awt.Window?>(null) }
+        val lastF11ToggleMs = remember { java.util.concurrent.atomic.AtomicLong(0L) }
 
         remember {
             Runtime.getRuntime().addShutdownHook(Thread {
@@ -151,10 +176,18 @@ fun main() {
         }
 
         fun toggleFullscreen() {
+            val now = System.currentTimeMillis()
+            val prev = lastF11ToggleMs.get()
+            if (now - prev < 200L) return
+            if (!lastF11ToggleMs.compareAndSet(prev, now)) return
+            // Clear shaped RoundRectangle2D BEFORE toggling placement: Java AWT refuses exclusive fullscreen when shape != null.
+            runCatching { awtWindowRef.get()?.shape = null }
             if (windowState.placement == WindowPlacement.Fullscreen) {
                 windowState.placement = preFullscreenPlacement
             } else {
-                preFullscreenPlacement = windowState.placement
+                if (windowState.placement != WindowPlacement.Fullscreen) {
+                    preFullscreenPlacement = windowState.placement
+                }
                 windowState.placement = WindowPlacement.Fullscreen
             }
         }
@@ -237,6 +270,24 @@ fun main() {
             },
         ) {
             val isFloating = windowState.placement == WindowPlacement.Floating
+            DisposableEffect(window) {
+                awtWindowRef.set(window)
+                runCatching { window.minimumSize = Dimension(640, 500) }
+                val kfm = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+                val f11Dispatcher = KeyEventDispatcher { ev ->
+                    if (window.isActive && ev.id == java.awt.event.KeyEvent.KEY_PRESSED && ev.keyCode == java.awt.event.KeyEvent.VK_F11) {
+                        javax.swing.SwingUtilities.invokeLater { toggleFullscreen() }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                kfm.addKeyEventDispatcher(f11Dispatcher)
+                onDispose {
+                    kfm.removeKeyEventDispatcher(f11Dispatcher)
+                    awtWindowRef.compareAndSet(window, null)
+                }
+            }
             DisposableEffect(window, isFloating) {
                 fun updateWindowShape() {
                     runCatching {
@@ -270,7 +321,7 @@ fun main() {
                 ) {
                     val isFullscreen = windowState.placement == WindowPlacement.Fullscreen
                     val outerShape = if (isFloating) RoundedCornerShape(12.dp) else androidx.compose.ui.graphics.RectangleShape
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(outerShape)
@@ -288,6 +339,7 @@ fun main() {
                             windowState = windowState,
                             onExitFullscreen = {
                                 if (windowState.placement == WindowPlacement.Fullscreen) {
+                                    runCatching { window.shape = null }
                                     windowState.placement = preFullscreenPlacement
                                 }
                             },
@@ -297,7 +349,6 @@ fun main() {
                         ZenithWindowChrome(
                             windowState = windowState,
                             isFullscreen = isFullscreen,
-                            onToggleFullscreen = { toggleFullscreen() },
                             onClose = {
                                 DesktopListeningStats.flush()
                                 shutdownEngineSync()
@@ -308,8 +359,13 @@ fun main() {
                         )
                         FloatingCenterNavPill(
                             session = session,
+                            availableWidth = maxWidth,
                             onLoadNewReleases = { newReleasesRef.get()?.invoke() },
                             modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp).zIndex(56f),
+                        )
+                        WindowResizeHandles(
+                            window = window,
+                            enabled = isFloating,
                         )
                     }
                 }
@@ -1680,11 +1736,7 @@ private fun ZenithOriginalApp(
     }
 
     // MAIN WORKSPACE: Full-window hazeSource behind BOTH Reflowed Main Content AND Liquid Glass Sidebar!
-    val sidebarReserveWidth by animateDpAsState(
-        targetValue = if (session.sidebarOpen) 244.dp else 0.dp,
-        animationSpec = SidebarSpringSpec,
-    )
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF08080C))
@@ -1694,6 +1746,12 @@ private fun ZenithOriginalApp(
                 }
             },
     ) {
+        val windowW = maxWidth
+        val dynamicSidebarTarget = (windowW * 0.175f).coerceIn(206.dp, 268.dp)
+        val sidebarReserveWidth by animateDpAsState(
+            targetValue = if (session.sidebarOpen) dynamicSidebarTarget else 0.dp,
+            animationSpec = SidebarSpringSpec,
+        )
         // Layer 1 (Source): Ambient colorful gradient + Home/New/Search pages inside mainHaze
         Box(modifier = Modifier.fillMaxSize().hazeSource(session.mainHaze)) {
             Box(
@@ -1817,6 +1875,7 @@ private fun ZenithOriginalApp(
         Row(modifier = Modifier.fillMaxSize()) {
             SidebarView(
                 session = session,
+                targetTotalWidth = dynamicSidebarTarget,
                 onLoadNewReleases = { loadNewReleases() },
             )
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -2470,7 +2529,83 @@ private fun ZenithOriginalApp(
                 onDismiss = { session.showTransProviderDialog = false },
             )
         }
+    } // end BoxWithConstraints
+}
+
+/** 8-way resize borders & corners for undecorated floating window on Windows. */
+@Composable
+private fun BoxScope.WindowResizeHandles(
+    window: java.awt.Window,
+    enabled: Boolean,
+) {
+    if (!enabled) return
+    val minW = 640
+    val minH = 500
+
+    @Composable
+    fun ResizeStrip(
+        modifier: Modifier,
+        cursorType: Int,
+        left: Boolean = false,
+        right: Boolean = false,
+        top: Boolean = false,
+        bottom: Boolean = false,
+    ) {
+        Box(
+            modifier = modifier
+                .zIndex(120f)
+                .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(cursorType)))
+                .pointerInput(enabled) {
+                    var startMouseX = 0
+                    var startMouseY = 0
+                    var startBounds = Rectangle()
+                    detectDragGestures(
+                        onDragStart = {
+                            val pt = runCatching { MouseInfo.getPointerInfo().location }.getOrNull()
+                            if (pt != null) {
+                                startMouseX = pt.x
+                                startMouseY = pt.y
+                            }
+                            startBounds = window.bounds
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            val pt = runCatching { MouseInfo.getPointerInfo().location }.getOrNull() ?: return@detectDragGestures
+                            val dx = pt.x - startMouseX
+                            val dy = pt.y - startMouseY
+                            var nx = startBounds.x
+                            var ny = startBounds.y
+                            var nw = startBounds.width
+                            var nh = startBounds.height
+                            if (right) nw = (startBounds.width + dx).coerceAtLeast(minW)
+                            if (bottom) nh = (startBounds.height + dy).coerceAtLeast(minH)
+                            if (left) {
+                                val targetW = (startBounds.width - dx).coerceAtLeast(minW)
+                                nx = startBounds.x + (startBounds.width - targetW)
+                                nw = targetW
+                            }
+                            if (top) {
+                                val targetH = (startBounds.height - dy).coerceAtLeast(minH)
+                                ny = startBounds.y + (startBounds.height - targetH)
+                                nh = targetH
+                            }
+                            window.setBounds(nx, ny, nw, nh)
+                        },
+                    )
+                },
+        )
     }
+
+    // Edges (leaving top-right Minimize/Maximize/Close buttons completely unobstructed)
+    ResizeStrip(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(6.dp).padding(vertical = 14.dp), Cursor.W_RESIZE_CURSOR, left = true)
+    ResizeStrip(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(6.dp).padding(vertical = 14.dp), Cursor.E_RESIZE_CURSOR, right = true)
+    ResizeStrip(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(6.dp).padding(horizontal = 14.dp), Cursor.S_RESIZE_CURSOR, bottom = true)
+    ResizeStrip(Modifier.align(Alignment.TopStart).fillMaxWidth().height(4.dp).padding(start = 14.dp, end = 108.dp), Cursor.N_RESIZE_CURSOR, top = true)
+    // Corners
+    ResizeStrip(Modifier.align(Alignment.TopStart).size(14.dp), Cursor.NW_RESIZE_CURSOR, left = true, top = true)
+    ResizeStrip(Modifier.align(Alignment.TopEnd).size(6.dp), Cursor.NE_RESIZE_CURSOR, right = true, top = true)
+    ResizeStrip(Modifier.align(Alignment.BottomStart).size(14.dp), Cursor.SW_RESIZE_CURSOR, left = true, bottom = true)
+    ResizeStrip(Modifier.align(Alignment.BottomEnd).size(14.dp), Cursor.SE_RESIZE_CURSOR, right = true, bottom = true)
 }
 
 @Composable

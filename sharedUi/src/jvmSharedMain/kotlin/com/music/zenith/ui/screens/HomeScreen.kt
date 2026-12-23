@@ -78,8 +78,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Favorite
@@ -103,6 +105,7 @@ import com.music.zenith.data.model.UiState
 import java.util.Locale
 import com.music.zenith.data.model.artworkAt
 import com.music.zenith.ui.components.HERO_CARD_RATIO
+import com.music.zenith.ui.components.LocalPageGutter
 import com.music.zenith.ui.components.MessageState
 import com.music.zenith.ui.components.PAGE_GUTTER
 import com.music.zenith.ui.components.RowMoreButton
@@ -111,15 +114,21 @@ import com.music.zenith.ui.components.SHELF_CARD_WIDTH
 import com.music.zenith.ui.components.SearchPlayingBars
 import com.music.zenith.ui.components.SignInBanner
 import com.music.zenith.ui.components.coverFlightSource
+import com.music.zenith.ui.components.currentPageGutter
 import com.music.zenith.ui.components.hideDuringCoverFlight
 import com.music.zenith.ui.components.rememberCoverFlightTap
 import com.music.zenith.ui.components.feedMoreSkeleton
 import com.music.zenith.ui.components.feedSkeleton
+import com.music.zenith.ui.components.pageGutter
 import com.music.zenith.ui.components.recentlyPlayedSkeleton
 import com.music.zenith.ui.components.ShelfSkeleton
 import com.music.zenith.ui.components.heroCardWidth
+import com.music.zenith.ui.components.shelfCardWidth
+import com.music.zenith.ui.components.shelfGap
+import com.music.zenith.ui.components.speedDialGridColumns
 import com.music.zenith.ui.components.thumbnailBorder
 import com.music.zenith.ui.components.trackColumnWidth
+import com.music.zenith.ui.components.videoCardWidth
 import com.music.zenith.ui.player.MeshGradientBackground
 import com.music.zenith.ui.player.MeshPalette
 
@@ -278,17 +287,19 @@ private fun SpeedDialShelf(
             }
         }
         val canShuffle = onPlaySongs != null && shuffleSongs.isNotEmpty()
-        val perPage = SPEED_DIAL_COLUMNS * SPEED_DIAL_ROWS
-        val pages = remember(shelf.items, canShuffle) {
-            if (canShuffle) {
-                listOf(shelf.items.take(perPage - 1)) + shelf.items.drop(perPage - 1).chunked(perPage)
-            } else {
-                shelf.items.chunked(perPage)
-            }
-        }
         BoxWithConstraints {
-            val pageWidth = maxWidth - PAGE_GUTTER * 2
-            val tile = (pageWidth - SPEED_DIAL_GAP * (SPEED_DIAL_COLUMNS - 1)) / SPEED_DIAL_COLUMNS
+            val gutter = currentPageGutter()
+            val cols = speedDialGridColumns(maxWidth)
+            val perPage = cols * SPEED_DIAL_ROWS
+            val pages = remember(shelf.items, canShuffle, cols) {
+                if (canShuffle) {
+                    listOf(shelf.items.take(perPage - 1)) + shelf.items.drop(perPage - 1).chunked(perPage)
+                } else {
+                    shelf.items.chunked(perPage)
+                }
+            }
+            val pageWidth = (maxWidth - gutter * 2).coerceAtLeast(240.dp)
+            val tile = ((pageWidth - SPEED_DIAL_GAP * (cols - 1)) / cols).coerceAtLeast(72.dp)
             val listState = rememberShelfListState("speed-dial:${shelf.title}")
             if (pages.size > 1) {
                 val currentPage by remember(listState) {
@@ -305,8 +316,8 @@ private fun SpeedDialShelf(
             }
             ShelfRow(
                 state = listState,
-                contentPadding = PaddingValues(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(PAGE_GUTTER),
+                contentPadding = PaddingValues(start = gutter, end = gutter, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(gutter),
             ) {
                 items(pages, contentType = { "speed-dial-page" }) { page ->
                     Column(
@@ -315,10 +326,10 @@ private fun SpeedDialShelf(
                     ) {
                         repeat(SPEED_DIAL_ROWS) { rowIndex ->
                             Row(horizontalArrangement = Arrangement.spacedBy(SPEED_DIAL_GAP)) {
-                                repeat(SPEED_DIAL_COLUMNS) { column ->
-                                    val slot = rowIndex * SPEED_DIAL_COLUMNS + column
+                                repeat(cols) { column ->
+                                    val slot = rowIndex * cols + column
                                     val item = page.getOrNull(slot)
-                                    if (canShuffle && page === pages.first() && slot == SPEED_DIAL_COLUMNS * SPEED_DIAL_ROWS - 1) {
+                                    if (canShuffle && page === pages.first() && slot == cols * SPEED_DIAL_ROWS - 1) {
                                         SpeedDialShuffleTile(
                                             onClick = { onPlaySongs?.invoke(shuffleSongs.shuffled()) },
                                             modifier = Modifier.width(tile),
@@ -677,12 +688,15 @@ fun HomeScreen(
     // LocalArtworkScrolling for why that is asked rather than provided.
     PausedWhileScrolling(listState) {
 
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val responsiveGutter = pageGutter(maxWidth)
+        CompositionLocalProvider(LocalPageGutter provides responsiveGutter) {
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
         state = pullState,
         topInset = contentPadding.calculateTopPadding(),
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
             state = listState,
@@ -796,6 +810,8 @@ fun HomeScreen(
             }
         }
     }
+        } // end CompositionLocalProvider(LocalPageGutter)
+    } // end BoxWithConstraints
 
     }
     }
@@ -1039,11 +1055,13 @@ internal fun RecentShelf(
         RecentSectionHeader(title = localizeShelfTitle(shelf.title), subtitle = localizeShelfSubtitle(shelf.subtitle))
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         BoxWithConstraints {
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
             val columnWidth = trackColumnWidth(maxWidth)
             val recentColumns = remember(shelf.items) { shelf.items.chunked(RECENT_TRACKS_PER_COLUMN) }
             ShelfRow(
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
                 items(recentColumns, contentType = { "recent-column" }) { column ->
                     Column(Modifier.width(columnWidth)) {
@@ -1072,14 +1090,18 @@ internal fun RecentShelf(
 
 @Composable
 private fun RecentSectionHeader(title: String, subtitle: String) {
+    val gutter = currentPageGutter()
+    val wide = gutter > 20.dp
     Column(
         modifier = Modifier
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
+            .padding(horizontal = gutter, vertical = 10.dp)
             .fillMaxWidth(),
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleLarge.let {
+                if (wide) it.copy(fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold) else it
+            },
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1187,9 +1209,10 @@ fun CompactTrackRow(
  */
 @Composable
 private fun HomeTitle(title: String, hideBranding: Boolean, modifier: Modifier = Modifier) {
+    val gutter = currentPageGutter()
     val style = MaterialTheme.typography.displayLarge
     val logoHeight = with(LocalDensity.current) { (style.fontSize * LOGO_TO_FONT).toDp() }
-    Column(modifier = modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp)) {
+    Column(modifier = modifier.padding(horizontal = gutter, vertical = 8.dp)) {
         if (hideBranding) {
             Text(
                 text = title,
@@ -1235,18 +1258,22 @@ private const val MUSIC_TO_FONT = 0.88f
  */
 @Composable
 internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() -> Unit)? = null) {
+    val gutter = currentPageGutter()
+    val wide = gutter > 20.dp
     val displayTitle = localizeShelfTitle(title)
     val displaySubtitle = localizeShelfSubtitle(subtitle)
     Row(
         modifier = Modifier
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
+            .padding(horizontal = gutter, vertical = 10.dp)
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = displayTitle,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.let {
+                    if (wide) it.copy(fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold) else it
+                },
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -1536,11 +1563,13 @@ private fun HeroShelf(
         // width is also the only one of the two the aspect ratio below can turn
         // into a height, so the card keeps its shape however it was arrived at.
         BoxWithConstraints {
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
             val cardWidth = heroCardWidth(maxWidth)
             ShelfRow(
                 state = rememberShelfListState("hero:${shelf.title}"),
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
                 itemsIndexed(
                     shelf.items,
@@ -1650,34 +1679,42 @@ internal fun Shelf(
         SectionHeader(shelf.title, shelf.subtitle)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         val itemKeys = remember(shelf.items) { shelfItemKeys(shelf.items) }
-        ShelfRow(
-            state = rememberShelfListState("shelf:${shelf.title}"),
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            leadingCard?.let { card -> item(key = "leading") { card() } }
-            itemsIndexed(
-                shelf.items,
-                key = { index, _ -> itemKeys[index] },
-                contentType = { _, _ -> "shelf-card" },
-            ) { index, item ->
-                Box(Modifier.shelfStagger(index)) {
-                    if (shelf.layout == ShelfLayout.VIDEO) {
-                        VideoShelfCard(
-                            item = item,
-                            onClick = { onItemClick(item) },
-                            onLongPress = onItemLongPress?.let { { it(item) } },
-                            isCurrent = isCurrentItem(item),
-                            isPlaying = isCurrentItem(item) && isPlaying,
-                        )
-                    } else {
-                        ShelfCard(
-                            item = item,
-                            onClick = { onItemClick(item) },
-                            onLongPress = onItemLongPress?.let { { it(item) } },
-                            isCurrent = isCurrentItem(item),
-                            isPlaying = isCurrentItem(item) && isPlaying,
-                        )
+        BoxWithConstraints {
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
+            val cardWidth = shelfCardWidth(maxWidth)
+            val vWidth = videoCardWidth(maxWidth)
+            ShelfRow(
+                state = rememberShelfListState("shelf:${shelf.title}"),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                leadingCard?.let { card -> item(key = "leading") { card() } }
+                itemsIndexed(
+                    shelf.items,
+                    key = { index, _ -> itemKeys[index] },
+                    contentType = { _, _ -> "shelf-card" },
+                ) { index, item ->
+                    Box(Modifier.shelfStagger(index)) {
+                        if (shelf.layout == ShelfLayout.VIDEO) {
+                            VideoShelfCard(
+                                item = item,
+                                onClick = { onItemClick(item) },
+                                onLongPress = onItemLongPress?.let { { it(item) } },
+                                modifier = Modifier.width(vWidth),
+                                isCurrent = isCurrentItem(item),
+                                isPlaying = isCurrentItem(item) && isPlaying,
+                            )
+                        } else {
+                            ShelfCard(
+                                item = item,
+                                onClick = { onItemClick(item) },
+                                onLongPress = onItemLongPress?.let { { it(item) } },
+                                modifier = Modifier.width(cardWidth),
+                                isCurrent = isCurrentItem(item),
+                                isPlaying = isCurrentItem(item) && isPlaying,
+                            )
+                        }
                     }
                 }
             }

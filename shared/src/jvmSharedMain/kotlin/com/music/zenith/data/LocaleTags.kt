@@ -55,10 +55,19 @@ object LocaleTags {
 
     /** Geo for Innertube context gl + InnerTubeX locale. */
     fun ytGl(appTag: String): String {
+        val sysCountry = Locale.getDefault().country
+            .takeIf { it.length == 2 && it.all(Char::isLetter) && !it.equals("ZZ", ignoreCase = true) }
+            ?.uppercase(Locale.ROOT)
         return when (normalizeAppTag(appTag)) {
             ZH_HANT -> "TW"
             ZH_HANS -> "SG"
-            else -> "US"
+            "th" -> "TH"
+            "ja" -> "JP"
+            "ko" -> "KR"
+            "id" -> "ID"
+            "vi" -> "VN"
+            "ms" -> "MY"
+            else -> sysCountry ?: "US"
         }
     }
 

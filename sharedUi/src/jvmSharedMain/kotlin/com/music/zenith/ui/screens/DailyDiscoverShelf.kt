@@ -57,9 +57,11 @@ import com.music.zenith.ui.components.SearchPlayingBars
 import com.music.zenith.ui.components.ShelfRow
 import com.music.zenith.ui.components.contextClick
 import com.music.zenith.ui.components.coverFlightSource
+import com.music.zenith.ui.components.currentPageGutter
 import com.music.zenith.ui.components.hideDuringCoverFlight
 import com.music.zenith.ui.components.longPressMenuClickable
 import com.music.zenith.ui.components.rememberCoverFlightTap
+import com.music.zenith.ui.components.shelfGap
 import com.music.zenith.ui.components.thumbnailBorder
 import com.music.zenith.ui.theme.rememberArtworkPanelColor
 import org.jetbrains.compose.resources.stringResource
@@ -118,10 +120,11 @@ internal fun DailyDiscoverShelf(
             }
         }
     }
+    val gutter = currentPageGutter()
     Column(Modifier.padding(bottom = 26.dp)) {
         Row(
             modifier = Modifier
-                .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
+                .padding(horizontal = gutter, vertical = 10.dp)
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -158,12 +161,19 @@ internal fun DailyDiscoverShelf(
             }
         }
         BoxWithConstraints {
-            val cardWidth = minOf(maxWidth * DAILY_CARD_FRACTION, DAILY_CARD_MAX_WIDTH)
-            val spanPx = with(LocalDensity.current) { (cardWidth + DAILY_CARD_GAP).toPx() }
+            val gap = if (maxWidth >= 960.dp) 18.dp else DAILY_CARD_GAP
+            val cardWidth = if (maxWidth < 700.dp) {
+                minOf(maxWidth * DAILY_CARD_FRACTION, DAILY_CARD_MAX_WIDTH)
+            } else {
+                val usable = (maxWidth - gutter * 2).coerceAtLeast(420.dp)
+                val cols = if (maxWidth < 1200.dp) 2.15f else 2.65f
+                ((usable - gap * (cols - 1f)) / cols).coerceIn(320.dp, 540.dp)
+            }
+            val spanPx = with(LocalDensity.current) { (cardWidth + gap).toPx() }
             ShelfRow(
                 state = state,
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(DAILY_CARD_GAP),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
                 itemsIndexed(
                     shelf.items,
@@ -175,7 +185,7 @@ internal fun DailyDiscoverShelf(
                         onClick = { onItemClick(item) },
                         onLongPress = onItemLongPress?.let { { it(item) } },
                         modifier = Modifier
-                            .dailyZoom(state, index, cardWidth)
+                            .dailyZoom(state, index, cardWidth, gap)
                             .width(cardWidth),
                         coverFocus = { dailyCardFocus(state, index, spanPx) },
                         isCurrent = isCurrentItem(item),
@@ -193,9 +203,9 @@ internal fun DailyDiscoverShelf(
  * berjarak 0 dari posisi itu berskala 1, yang berjarak satu kartu atau lebih
  * berskala [DAILY_SIDE_SCALE].
  */
-private fun Modifier.dailyZoom(state: LazyListState, index: Int, cardWidth: Dp): Modifier =
+private fun Modifier.dailyZoom(state: LazyListState, index: Int, cardWidth: Dp, gap: Dp = DAILY_CARD_GAP): Modifier =
     graphicsLayer {
-        val span = (cardWidth + DAILY_CARD_GAP).toPx()
+        val span = (cardWidth + gap).toPx()
         if (span <= 0f) return@graphicsLayer
         val position = state.firstVisibleItemIndex + state.firstVisibleItemScrollOffset / span
         val distance = abs(index - position).coerceIn(0f, 1f)

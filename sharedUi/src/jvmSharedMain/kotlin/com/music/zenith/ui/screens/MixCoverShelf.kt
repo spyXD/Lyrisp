@@ -2,6 +2,7 @@ package com.music.zenith.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.zenith.data.model.HomeShelf
@@ -34,7 +36,10 @@ import com.music.zenith.ui.components.PAGE_GUTTER
 import com.music.zenith.ui.components.SHELF_CARD_WIDTH
 import com.music.zenith.ui.components.ShelfRow
 import com.music.zenith.ui.components.contextClick
+import com.music.zenith.ui.components.currentPageGutter
 import com.music.zenith.ui.components.longPressMenuClickable
+import com.music.zenith.ui.components.shelfCardWidth
+import com.music.zenith.ui.components.shelfGap
 import com.music.zenith.ui.components.shelfStagger
 import com.music.zenith.ui.components.thumbnailBorder
 import com.music.zenith.ui.player.MeshGradientBackground
@@ -70,18 +75,24 @@ internal fun MixCoverShelf(
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(shelf.title, shelf.subtitle)
-        ShelfRow(
-            state = rememberShelfListState("mix:${shelf.title}"),
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            itemsIndexed(shelf.items) { index, item ->
-                Box(Modifier.shelfStagger(index)) {
-                    MixCoverCard(
-                        item = item,
-                        onClick = { onItemClick(item) },
-                        onLongPress = onItemLongPress?.let { { it(item) } },
-                    )
+        BoxWithConstraints {
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
+            val cardWidth = shelfCardWidth(maxWidth)
+            ShelfRow(
+                state = rememberShelfListState("mix:${shelf.title}"),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                itemsIndexed(shelf.items) { index, item ->
+                    Box(Modifier.shelfStagger(index)) {
+                        MixCoverCard(
+                            item = item,
+                            cardWidth = cardWidth,
+                            onClick = { onItemClick(item) },
+                            onLongPress = onItemLongPress?.let { { it(item) } },
+                        )
+                    }
                 }
             }
         }
@@ -91,6 +102,7 @@ internal fun MixCoverShelf(
 @Composable
 private fun MixCoverCard(
     item: ShelfItem,
+    cardWidth: Dp = SHELF_CARD_WIDTH,
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
 ) {
@@ -98,14 +110,15 @@ private fun MixCoverCard(
     val (name, tail) = remember(item.title) { splitMixTitle(item.title) }
     val background = LocalMixCoverBackground.current
     val motion = LocalArtworkMotion.current
+    val titleScale = (cardWidth.value / 150f).coerceIn(1f, 1.32f)
     val coverStyle = MaterialTheme.typography.titleMedium.copy(
-        fontSize = 17.sp,
-        lineHeight = 20.sp,
+        fontSize = (17f * titleScale).sp,
+        lineHeight = (20f * titleScale).sp,
         shadow = Shadow(Color(0x40000000), Offset(0f, 1f), 6f),
     )
     Column(
         modifier = Modifier
-            .width(SHELF_CARD_WIDTH)
+            .width(cardWidth)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress),
     ) {

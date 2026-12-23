@@ -109,7 +109,8 @@ private fun SkeletonLine(fraction: Float, height: Dp, modifier: Modifier = Modif
  */
 @Composable
 fun SectionHeaderSkeleton(index: Int = 0) {
-    Column(Modifier.padding(horizontal = PAGE_GUTTER, vertical = 10.dp)) {
+    val gutter = currentPageGutter()
+    Column(Modifier.padding(horizontal = gutter, vertical = 10.dp)) {
         SkeletonLine(fraction = TitleWidths[index % TitleWidths.size] * 0.7f, height = 22.dp)
     }
 }
@@ -120,10 +121,11 @@ fun SectionHeaderSkeleton(index: Int = 0) {
  */
 @Composable
 fun SongRowSkeleton(index: Int = 0, circular: Boolean = false, modifier: Modifier = Modifier) {
+    val gutter = currentPageGutter()
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+            .padding(horizontal = gutter, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ShimmerBox(Modifier.size(52.dp), if (circular) CircleShape else RoundedCornerShape(8.dp))
@@ -162,10 +164,12 @@ private fun HeroShelfSkeleton() {
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeaderSkeleton()
         BoxWithConstraints {
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
             val cardWidth = heroCardWidth(maxWidth)
             LazyRow(
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
                 userScrollEnabled = false,
             ) {
                 items(2) {
@@ -187,16 +191,18 @@ private fun HeroShelfSkeleton() {
 @Composable
 fun EditorialShelfSkeleton() {
     Column(Modifier.padding(bottom = 26.dp)) {
-        Column(Modifier.padding(horizontal = PAGE_GUTTER, vertical = 10.dp)) {
+        val gutter = currentPageGutter()
+        Column(Modifier.padding(horizontal = gutter, vertical = 10.dp)) {
             SkeletonLine(fraction = 0.5f, height = 22.dp)
             Spacer(Modifier.height(8.dp))
             SkeletonLine(fraction = 0.66f, height = 14.dp)
         }
         BoxWithConstraints {
-            val cardWidth = maxWidth - PAGE_GUTTER - 36.dp
+            val gap = shelfGap(maxWidth)
+            val cardWidth = editorialCardWidth(maxWidth)
             LazyRow(
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
                 userScrollEnabled = false,
             ) {
                 items(2) { card ->
@@ -222,10 +228,12 @@ fun LazyListScope.recentlyPlayedSkeleton() {
         Column(Modifier.padding(bottom = 26.dp)) {
             RecentsHeaderSkeleton()
             BoxWithConstraints {
+                val gutter = currentPageGutter()
+                val gap = shelfGap(maxWidth)
                 val columnWidth = trackColumnWidth(maxWidth)
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(horizontal = gutter),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
                     userScrollEnabled = false,
                 ) {
                     item {
@@ -259,21 +267,26 @@ private fun RecentsHeaderSkeleton() {
 fun ShelfSkeleton(index: Int = 0, cardWidth: Dp = SHELF_CARD_WIDTH, cardCorner: Dp = 12.dp) {
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeaderSkeleton(index = index)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            userScrollEnabled = false,
-        ) {
-            items(3) { card ->
-                Column(Modifier.width(cardWidth)) {
-                    ShimmerBox(
-                        modifier = Modifier.width(cardWidth).aspectRatio(1f),
-                        shape = RoundedCornerShape(cardCorner),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    SkeletonLine(fraction = TitleWidths[card % TitleWidths.size], height = 13.dp)
-                    Spacer(Modifier.height(6.dp))
-                    SkeletonLine(fraction = SubtitleWidths[card % SubtitleWidths.size], height = 11.dp)
+        BoxWithConstraints {
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
+            val resolvedWidth = if (cardWidth == SHELF_CARD_WIDTH) shelfCardWidth(maxWidth) else cardWidth
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                userScrollEnabled = false,
+            ) {
+                items(5) { card ->
+                    Column(Modifier.width(resolvedWidth)) {
+                        ShimmerBox(
+                            modifier = Modifier.width(resolvedWidth).aspectRatio(1f),
+                            shape = RoundedCornerShape(cardCorner),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        SkeletonLine(fraction = TitleWidths[card % TitleWidths.size], height = 13.dp)
+                        Spacer(Modifier.height(6.dp))
+                        SkeletonLine(fraction = SubtitleWidths[card % SubtitleWidths.size], height = 11.dp)
+                    }
                 }
             }
         }

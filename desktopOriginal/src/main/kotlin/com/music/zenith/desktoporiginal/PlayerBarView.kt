@@ -73,6 +73,13 @@ fun BoxScope.PlayerBarView(
     val popoverEnter = liquidGlassEnter()
     val popoverExit = liquidGlassExit()
 
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val availW = maxWidth
+        val availH = maxHeight
+        val drawerMaxH = (availH - 128.dp).coerceIn(250.dp, 490.dp)
+        val lyricsW = minOf(420.dp, (availW - 36.dp).coerceAtLeast(280.dp))
+        val queueW = minOf(380.dp, (availW - 36.dp).coerceAtLeast(280.dp))
+
     // Floating Quick Drawers above Player Bar (Exclusive: only ONE open at a time!)
     AnimatedVisibility(
         visible = session.activeOverlay == ActiveOverlay.QUICK_LYRICS && !session.playerOpen,
@@ -85,8 +92,8 @@ fun BoxScope.PlayerBarView(
     ) {
         Box(
             modifier = Modifier
-                .width(420.dp)
-                .height(470.dp)
+                .width(lyricsW)
+                .height(drawerMaxH)
                 .liquidGlassMenu(
                     hazeState = session.mainHaze,
                     shape = RoundedCornerShape(22.dp),
@@ -147,8 +154,8 @@ fun BoxScope.PlayerBarView(
     ) {
         Box(
             modifier = Modifier
-                .width(380.dp)
-                .height(470.dp)
+                .width(queueW)
+                .height(drawerMaxH)
                 .liquidGlassMenu(
                     hazeState = session.mainHaze,
                     shape = RoundedCornerShape(22.dp),
@@ -274,14 +281,32 @@ fun BoxScope.PlayerBarView(
     }
 
     // Animated Player Bar width & margin: centered sleek Apple Music capsule when Sidebar collapsed <-> wider capsule when Sidebar open
+    val targetBarW = if (availW >= 1400.dp) {
+        if (session.sidebarOpen) 1340.dp else 1080.dp
+    } else {
+        if (session.sidebarOpen) 1180.dp else 940.dp
+    }
     val barMaxWidth by animateDpAsState(
-        targetValue = if (session.sidebarOpen) 1180.dp else 940.dp,
+        targetValue = targetBarW,
         animationSpec = SidebarSpringSpec,
     )
     val barHorizPad by animateDpAsState(
-        targetValue = if (session.sidebarOpen) 22.dp else 32.dp,
+        targetValue = when {
+            availW < 760.dp -> 12.dp
+            session.sidebarOpen -> 22.dp
+            else -> 32.dp
+        },
         animationSpec = SidebarSpringSpec,
     )
+    val showSecondaryTransport = availW >= 740.dp
+    val showInlineVolume = availW >= 840.dp
+    val showSeekTimeline = availW >= 620.dp
+    val songCardMinW = if (availW < 740.dp) 108.dp else 140.dp
+    val songCardMaxW = (availW * 0.21f).coerceIn(170.dp, 280.dp)
+    val seekMinW = if (availW < 740.dp) 56.dp else 84.dp
+    val seekMaxW = (availW * 0.16f).coerceIn(110.dp, 210.dp)
+    val volumeSliderW = (availW * 0.08f).coerceIn(76.dp, 120.dp)
+    val compactSpace = availW < 740.dp
 
     // Floating Apple Music Desktop Capsule Player Bar (matching reference screenshot layout)
     Row(
@@ -307,31 +332,33 @@ fun BoxScope.PlayerBarView(
                 session.closeOverlays()
                 session.playerOpen = true
             }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = if (compactSpace) 10.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compactSpace) 6.dp else 12.dp),
     ) {
         // ZONE 1 (Left): Shuffle (pill highlight when active) | Prev | Play/Pause | Next | Repeat (pill highlight when active)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            IconButton(
-                onClick = { session.shuffleEnabled = !session.shuffleEnabled },
-                modifier = Modifier
-                    .size(36.dp)
-                    .background(
-                        color = if (session.shuffleEnabled) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-                        shape = CircleShape,
+            if (showSecondaryTransport) {
+                IconButton(
+                    onClick = { session.shuffleEnabled = !session.shuffleEnabled },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(
+                            color = if (session.shuffleEnabled) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                            shape = CircleShape,
+                        )
+                        .pcHoverHighlight(CircleShape),
+                ) {
+                    Icon(
+                        Icons.Rounded.Shuffle,
+                        contentDescription = "Shuffle",
+                        tint = if (session.shuffleEnabled) Color.White else Color.White.copy(alpha = 0.62f),
+                        modifier = Modifier.size(17.dp),
                     )
-                    .pcHoverHighlight(CircleShape),
-            ) {
-                Icon(
-                    Icons.Rounded.Shuffle,
-                    contentDescription = "Shuffle",
-                    tint = if (session.shuffleEnabled) Color.White else Color.White.copy(alpha = 0.62f),
-                    modifier = Modifier.size(17.dp),
-                )
+                }
             }
             IconButton(
                 enabled = session.queue.isNotEmpty(),
@@ -358,28 +385,30 @@ fun BoxScope.PlayerBarView(
             ) {
                 Icon(Icons.Rounded.FastForward, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(22.dp))
             }
-            IconButton(
-                onClick = {
-                    session.repeatMode = when (session.repeatMode) {
-                        RepeatMode.OFF -> RepeatMode.ALL
-                        RepeatMode.ALL -> RepeatMode.ONE
-                        RepeatMode.ONE -> RepeatMode.OFF
-                    }
-                },
-                modifier = Modifier
-                    .size(36.dp)
-                    .background(
-                        color = if (session.repeatMode != RepeatMode.OFF) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-                        shape = CircleShape,
+            if (showSecondaryTransport) {
+                IconButton(
+                    onClick = {
+                        session.repeatMode = when (session.repeatMode) {
+                            RepeatMode.OFF -> RepeatMode.ALL
+                            RepeatMode.ALL -> RepeatMode.ONE
+                            RepeatMode.ONE -> RepeatMode.OFF
+                        }
+                    },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(
+                            color = if (session.repeatMode != RepeatMode.OFF) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                            shape = CircleShape,
+                        )
+                        .pcHoverHighlight(CircleShape),
+                ) {
+                    Icon(
+                        if (session.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        contentDescription = "Repeat",
+                        tint = if (session.repeatMode != RepeatMode.OFF) Color.White else Color.White.copy(alpha = 0.62f),
+                        modifier = Modifier.size(17.dp),
                     )
-                    .pcHoverHighlight(CircleShape),
-            ) {
-                Icon(
-                    if (session.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    contentDescription = "Repeat",
-                    tint = if (session.repeatMode != RepeatMode.OFF) Color.White else Color.White.copy(alpha = 0.62f),
-                    modifier = Modifier.size(17.dp),
-                )
+                }
             }
         }
 
@@ -390,11 +419,12 @@ fun BoxScope.PlayerBarView(
                 .fillMaxHeight()
                 .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compactSpace) 4.dp else 8.dp),
         ) {
             Row(
                 modifier = Modifier
-                    .widthIn(min = 140.dp, max = 230.dp)
+                    .widthIn(min = songCardMinW, max = songCardMaxW)
+                    .weight(1f, fill = false)
                     .pcHoverHighlight(RoundedCornerShape(10.dp), Color.White.copy(alpha = 0.08f))
                     .clickable {
                         session.closeOverlays()
@@ -433,45 +463,51 @@ fun BoxScope.PlayerBarView(
             ) {
                 Icon(Icons.Rounded.MoreHoriz, contentDescription = "Song Options", tint = Color.White.copy(alpha = 0.80f), modifier = Modifier.size(16.dp))
             }
-            IconButton(
-                onClick = {
-                    session.favoriteIds = if (isFav) session.favoriteIds - active.song.videoId else session.favoriteIds + active.song.videoId
-                },
-                modifier = Modifier.size(28.dp).pcHoverHighlight(CircleShape),
-            ) {
-                Icon(
-                    if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    contentDescription = "Favorite",
-                    tint = if (isFav) AppleRed else Color.White.copy(alpha = 0.72f),
-                    modifier = Modifier.size(16.dp),
-                )
+            if (!compactSpace) {
+                IconButton(
+                    onClick = {
+                        session.favoriteIds = if (isFav) session.favoriteIds - active.song.videoId else session.favoriteIds + active.song.videoId
+                    },
+                    modifier = Modifier.size(28.dp).pcHoverHighlight(CircleShape),
+                ) {
+                    Icon(
+                        if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        contentDescription = "Favorite",
+                        tint = if (isFav) AppleRed else Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
 
-            IsolatedPlayerBarSeek(
-                positionSecProvider = { session.positionSec },
-                durationSecProvider = { session.durationSec },
-                onSeekSec = onSeekSec,
-                modifier = Modifier.widthIn(min = 76.dp, max = 140.dp).weight(0.55f),
-            )
+            if (showSeekTimeline) {
+                IsolatedPlayerBarSeek(
+                    positionSecProvider = { session.positionSec },
+                    durationSecProvider = { session.durationSec },
+                    onSeekSec = onSeekSec,
+                    modifier = Modifier.widthIn(min = seekMinW, max = seekMaxW).weight(0.55f),
+                )
+            }
         }
 
         // ZONE 3 (Right): Volume Slider + Audio Output (Headphones) + Lyrics + Queue
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compactSpace) 4.dp else 6.dp),
         ) {
-            Icon(Icons.AutoMirrored.Rounded.VolumeDown, contentDescription = null, tint = Color.White.copy(alpha = 0.68f), modifier = Modifier.size(16.dp))
-            LiquidGlassSlider(
-                value = session.masterVolume,
-                onValueChange = onVolumeChange,
-                modifier = Modifier.width(86.dp),
-                restHeight = 4.dp,
-                hoverHeight = 5.dp,
-                activeHeight = 7.dp,
-            )
-            Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = Color.White.copy(alpha = 0.68f), modifier = Modifier.size(16.dp))
+            if (showInlineVolume) {
+                Icon(Icons.AutoMirrored.Rounded.VolumeDown, contentDescription = null, tint = Color.White.copy(alpha = 0.68f), modifier = Modifier.size(16.dp))
+                LiquidGlassSlider(
+                    value = session.masterVolume,
+                    onValueChange = onVolumeChange,
+                    modifier = Modifier.width(volumeSliderW),
+                    restHeight = 4.dp,
+                    hoverHeight = 5.dp,
+                    activeHeight = 7.dp,
+                )
+                Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = Color.White.copy(alpha = 0.68f), modifier = Modifier.size(16.dp))
 
-            Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(2.dp))
+            }
 
             IconButton(
                 onClick = {
@@ -526,6 +562,7 @@ fun BoxScope.PlayerBarView(
             }
         }
     }
+    } // end BoxWithConstraints
 }
 
 @Composable

@@ -91,10 +91,31 @@ fun SearchView(
     )
     var highlightedIdx by remember(session.searchSuggestions) { mutableStateOf(-1) }
 
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val availW = maxWidth
+        val horizPad = com.music.zenith.ui.components.pageGutter(availW).coerceIn(18.dp, 36.dp)
+        val headerSize = if (availW >= 1200.dp) 34.sp else if (availW >= 800.dp) 30.sp else 26.sp
+        val sectionTitleSize = if (availW >= 1100.dp) 21.sp else 18.sp
+        val recentCols = when {
+            availW < 640.dp -> 1.45f
+            availW < 960.dp -> 2.35f
+            availW < 1360.dp -> 3.15f
+            else -> 3.65f
+        }
+        val recentGap = if (availW >= 960.dp) 16.dp else 12.dp
+        val recentCardW = (((availW - horizPad * 2) - recentGap * (recentCols - 1f)) / recentCols).coerceIn(220.dp, 360.dp)
+        val categoryCols = when {
+            availW < 580.dp -> 2
+            availW < 940.dp -> 3
+            else -> 4
+        }
+        val categoryGap = if (availW >= 1000.dp) 18.dp else 14.dp
+        val categoryTitleSize = if (availW >= 1200.dp) 19.sp else if (availW >= 860.dp) 17.sp else 15.sp
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = 24.dp, end = 24.dp, top = topPad, bottom = 104.dp),
+            .padding(start = horizPad, end = horizPad, top = topPad, bottom = 104.dp),
     ) {
         // Non-clipping Frosted BasicTextField Search Capsule (Bug_searchInputTextClipped fix)
         Row(
@@ -102,7 +123,7 @@ fun SearchView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Search", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text("Search", color = Color.White, fontSize = headerSize, fontWeight = FontWeight.Bold)
 
             Row(
                 modifier = Modifier
@@ -276,7 +297,7 @@ fun SearchView(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("รายการที่ค้นหาล่าสุด", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                    Text("รายการที่ค้นหาล่าสุด", color = Color.White, fontSize = sectionTitleSize, fontWeight = FontWeight.Bold)
                                     Text(
                                         "ล้างข้อมูล",
                                         color = Color(0xFF0A84FF),
@@ -289,11 +310,11 @@ fun SearchView(
                                             .padding(horizontal = 8.dp, vertical = 4.dp),
                                     )
                                 }
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(recentGap)) {
                                     items(session.recentSearches) { song ->
                                         Row(
                                             modifier = Modifier
-                                                .width(268.dp)
+                                                .width(recentCardW)
                                                 .clip(RoundedCornerShape(14.dp))
                                                 .background(Color(0x881A1A22))
                                                 .border(0.75.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
@@ -328,18 +349,19 @@ fun SearchView(
                             }
                         }
 
-                        Text("เลือกหาประเภท", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("เลือกหาประเภท", color = Color.White, fontSize = sectionTitleSize, fontWeight = FontWeight.Bold)
 
                         LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 215.dp),
+                            columns = GridCells.Fixed(categoryCols),
                             modifier = Modifier.weight(1f).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(categoryGap),
+                            horizontalArrangement = Arrangement.spacedBy(categoryGap),
                         ) {
                             items(BROWSE_GENRES) { genre ->
                                 Box(
                                     modifier = Modifier
-                                        .height(114.dp)
+                                        .fillMaxWidth()
+                                        .aspectRatio(1.75f)
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(Brush.linearGradient(listOf(genre.colorStart, genre.colorEnd)))
                                         .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
@@ -349,7 +371,7 @@ fun SearchView(
                                             session.searchDropdownOpen = false
                                             onSearch(genre.query)
                                         }
-                                        .padding(14.dp),
+                                        .padding(16.dp),
                                 ) {
                                     Icon(
                                         Icons.Rounded.MusicNote,
@@ -360,7 +382,7 @@ fun SearchView(
                                     Text(
                                         genre.title,
                                         color = Color.White,
-                                        fontSize = 16.sp,
+                                        fontSize = categoryTitleSize,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.align(Alignment.BottomStart),
                                     )
@@ -436,4 +458,5 @@ fun SearchView(
             }
         }
     }
+    } // end BoxWithConstraints
 }

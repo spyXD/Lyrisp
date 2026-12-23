@@ -43,7 +43,10 @@ import com.music.zenith.data.model.ShelfLayout
 import com.music.zenith.data.model.artworkAt
 import com.music.zenith.ui.components.PAGE_GUTTER
 import com.music.zenith.ui.components.ShelfRow
+import com.music.zenith.ui.components.currentPageGutter
+import com.music.zenith.ui.components.editorialCardWidth
 import com.music.zenith.ui.components.longPressMenuClickable
+import com.music.zenith.ui.components.shelfGap
 import com.music.zenith.ui.components.thumbnailBorder
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -122,11 +125,12 @@ private fun EditorialShelf(
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(title = shelf.title, subtitle = shelf.subtitle)
         BoxWithConstraints {
-            // The next card peeks in at the edge, as on Apple's New tab.
-            val cardWidth = maxWidth - PAGE_GUTTER - 36.dp
+            val gutter = currentPageGutter()
+            val gap = shelfGap(maxWidth)
+            val cardWidth = editorialCardWidth(maxWidth)
             ShelfRow(
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
                 items(releases, key = { it.browseId ?: it.title }) { item ->
                     EditorialCard(
