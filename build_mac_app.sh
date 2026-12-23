@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 ICON_PNG="desktopOriginal/src/main/resources/lyrisp-icon.png"
 ICON_ICNS="desktopOriginal/src/main/resources/lyrisp-icon.icns"
 if [ -f "$ICON_PNG" ] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
-  ICONSET="/tmp/ZenithMacIcon.iconset"
+  ICONSET="/tmp/LyrispMacIcon.iconset"
   rm -rf "$ICONSET"
   mkdir -p "$ICONSET"
   sips -z 16 16     "$ICON_PNG" --out "$ICONSET/icon_16x16.png" >/dev/null
@@ -25,7 +25,7 @@ fi
 
 # 2. Build .dmg and .app
 chmod +x ./gradlew ./pc-audio-engine/run_mac.sh
-./gradlew :desktopOriginal:packageDmg :desktopOriginal:createDistributable --no-daemon -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8"
+./gradlew :desktopOriginal:packageDmg :desktopOriginal:createDistributable --no-daemon -PskipAndroid=true -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8"
 
 echo ""
 echo "✅ Build Complete!"

@@ -30,7 +30,7 @@
 </div>
 
 > [!NOTE]
-> **Lyrisp Desktop (v0.1)** *(formerly Zennith)* is a music player for **Windows** and **macOS** focused on **beat-matched AutoMix DJ transitions** (with 4-stem AI separation & natural vocal handoff), alongside synced karaoke lyrics with Thai/English translation, a 10-band equalizer, and secure Spotify library import.
+> **Lyrisp Desktop (v0.1)** is a Liquid Glass music player for **Windows** and **macOS** focused on **beat-matched AutoMix DJ transitions** (with 4-stem AI separation & natural vocal handoff), alongside Apple Music animated album covers, synced word-by-word lyrics with Thai/English translation, a 10-band equalizer, and secure Spotify library import.
 
 ---
 
@@ -39,16 +39,16 @@
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-home.png" alt="Home &amp; Sidebar" width="100%" /><br/><sub><b>Home &amp; Sidebar</b></sub></td>
-    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-search.png" alt="Search &amp; Suggestions" width="100%" /><br/><sub><b>Search &amp; Liquid Glass Suggestions</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-home.png" alt="Home &amp; Liquid Glass Sidebar" width="100%" /><br/><sub><b>Home &amp; Liquid Glass Sidebar</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-search.png" alt="Search &amp; Floating Mini Player" width="100%" /><br/><sub><b>Search &amp; Floating Mini Player</b></sub></td>
   </tr>
   <tr>
-    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-now-playing.png" alt="Now Playing &amp; Translation" width="100%" /><br/><sub><b>Now Playing (Word-by-Word Lyrics &amp; Translation)</b></sub></td>
-    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-lyrics.png" alt="Synced Lyrics" width="100%" /><br/><sub><b>Synced Lyrics &amp; Dynamic Backdrop</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-now-playing.png" alt="Now Playing (Animated Cover, Word-by-Word Lyrics &amp; Translation)" width="100%" /><br/><sub><b>Now Playing (Animated Cover, Word-by-Word Lyrics &amp; Translation)</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-equalizer.png" alt="10-Band Graphic Equalizer &amp; Preamp" width="100%" /><br/><sub><b>10-Band Graphic Equalizer &amp; Preamp</b></sub></td>
   </tr>
   <tr>
-    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-equalizer.jpg" alt="10-Band Graphic Equalizer" width="100%" /><br/><sub><b>10-Band Graphic Equalizer &amp; Preamp</b></sub></td>
-    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-automix.png" alt="AutoMix &amp; Audio Settings" width="100%" /><br/><sub><b>AutoMix DJ Engine &amp; Audio Pipeline</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-pipeline.png" alt="Audio Pipeline &amp; Live DSP Diagnostics" width="100%" /><br/><sub><b>Audio Pipeline &amp; Live DSP Diagnostics</b></sub></td>
+    <td align="center" width="50%"><img src=".github/assets/screenshots/desktop-settings.png" alt="Settings, Edition Engine &amp; Liquid Glass Performance" width="100%" /><br/><sub><b>Settings, Edition Engine &amp; Liquid Glass Performance</b></sub></td>
   </tr>
 </table>
 </div>
@@ -57,7 +57,7 @@
 
 ## Features
 
-- **Liquid Glass Interface:** Translucent frosted-glass controls, dynamic album-color ambient backdrop, smooth transitions, and full **Thai / English** UI switching.
+- **Liquid Glass Interface & Animated Cover Art:** Responsive resizable window (`F11` fullscreen + 8-edge resizing), translucent frosted-glass controls, Apple Music animated square covers, dynamic album-color ambient backdrop, and full **Thai / English** UI switching.
 - **Word-by-Word Lyrics, Pronunciation & Translation:** Synced karaoke lyrics with hybrid translation, slang dictionary support, local SQLite caching, and optional **Local LLM (`Ollama / Gemma 4 E2B`)**.
 - **AutoMix DJ Engine:** Smooth beat-matched transitions (`Smart DJ` & `Default DJ`) with real-time tempo matching and closed-loop ML preference tuning.
 - **10-Band Graphic Equalizer & Audio Pipeline:** Precision 10-band DSP EQ (`32 Hz – 16 kHz`) with presets and audio pipeline diagnostics.
@@ -83,7 +83,7 @@ Both editions share the exact same **Liquid Glass UI, Lyrics & Translation, 10-B
 
 ## Download
 
-Get the latest installers from [GitHub Releases (`v0.1`)](https://github.com/spyXD/Lyrisp/releases/latest).
+Get the latest installers from [GitHub Releases (`v0.1`)](https://github.com/spyXD/Lyrisp/releases/latest) or via the landing page at [lyrisp.vercel.app](https://lyrisp.vercel.app).
 
 ### <a id="download-windows"></a>Windows (10 / 11 · x64)
 
@@ -99,9 +99,9 @@ Get the latest installers from [GitHub Releases (`v0.1`)](https://github.com/spy
 | Edition | Installer | Notes |
 | --- | --- | --- |
 | **Standard** | [`Lyrisp-macOS-Intel-Standard.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Lyrisp-macOS-Intel-Standard.dmg) | ~355 MB · Lightweight DSP AutoMix · Intel Mac 2017+ (or Apple Silicon via Rosetta 2) |
-| **Deluxe** | [`Lyrisp-macOS-Intel-Deluxe.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Lyrisp-macOS-Intel-Deluxe.dmg) | ~728 MB · Full `Demucs v4` + `CUE-DETR` AI Mix |
+| **Deluxe** | [`Lyrisp-macOS-Intel-Deluxe.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Lyrisp-macOS-Intel-Deluxe.dmg) | ~734 MB · Full `Demucs v4` + `CUE-DETR` AI Mix |
 
-> **macOS First-Launch Tip:** Drag `Lyrisp.app` *(or `Zennith.app` on older Intel releases)* to **Applications**. If macOS Gatekeeper blocks it, go to **System Settings → Privacy & Security → Open Anyway** (or run `xattr -cr /Applications/Lyrisp.app` in Terminal). You can also build native ARM64 locally via [`build_mac_app.sh`](build_mac_app.sh) and [`README_MAC.md`](README_MAC.md).
+> **macOS First-Launch Tip:** Drag `Lyrisp.app` to **Applications**. If macOS Gatekeeper blocks it, go to **System Settings → Privacy & Security → Open Anyway** (or run `xattr -cr /Applications/Lyrisp.app` in Terminal). You can also build native ARM64 locally via [`build_mac_app.sh`](build_mac_app.sh) and [`README_MAC.md`](README_MAC.md).
 
 ---
 
@@ -119,14 +119,14 @@ Get the latest installers from [GitHub Releases (`v0.1`)](https://github.com/spy
 
 | Tier (macOS) | OS &amp; Chip | RAM | GPU / Acceleration | Disk Space (`.dmg` / `.app` + Cache) |
 | --- | --- | --- | --- | --- |
-| **Minimum (Standard)** | **macOS 12.0+** · Intel Mac (2017+) or Apple Silicon (M1–M4) | **8 GB** (4 GB min) | Integrated GPU (**Metal** — e.g. Intel Iris Plus 640+ / Apple GPU) | **`~358 MB`** `.dmg` · **`~575 MB`** `.app` (**~1 GB** w/ cache) |
-| **Recommended (Deluxe AI)** | **macOS 12.0+** · Apple Silicon (**M1–M4** recommended) or Intel i5+ | **8 GB** min (auto-frees finished tracks) · **16 GB** recommended | **Apple Silicon `MPS` (Metal)** · *Intel Mac uses CPU fallback* | **`~729 MB`** `.dmg` · **`~1.5 GB`** `.app` (**~2.5 GB** w/ AI models) |
+| **Minimum (Standard)** | **macOS 12.0+** · Intel Mac (2017+) or Apple Silicon (M1–M4) | **8 GB** (4 GB min) | Integrated GPU (**Metal** — e.g. Intel Iris Plus 640+ / Apple GPU) | **`~355 MB`** `.dmg` · **`~575 MB`** `.app` (**~1 GB** w/ cache) |
+| **Recommended (Deluxe AI)** | **macOS 12.0+** · Apple Silicon (**M1–M4** recommended) or Intel i5+ | **8 GB** min (auto-frees finished tracks) · **16 GB** recommended | **Apple Silicon `MPS` (Metal)** · *Intel Mac uses CPU fallback* | **`~734 MB`** `.dmg` · **`~1.5 GB`** `.app` (**~2.5 GB** w/ AI models) |
 | **Optional Local LLM (`Gemma 4 E2B`)** | **macOS 12.0+** · **Apple Silicon (M1–M4) only** | **16 GB+** Unified Memory (`> 8 GB` required) | Apple Silicon GPU (`Ollama`) | **`+4.2 GB`** (Ollama + `gemma4:e2b`) |
 
 > **Note:** Systems with **< 4 GB VRAM** still translate lyrics accurately via online/standard fallback without installing the Local LLM.
 
 > [!WARNING]
-> **Apple Silicon (MacBook M1–M4) Note:** หากใช้งานตัว Build ที่สร้างจาก Mac Intel (`x86_64`) บน MacBook ชิป M-series อาจพบปัญหาด้านการใช้งานหรือประสิทธิภาพเล็กน้อย และ**จำเป็นต้องรันผ่าน Rosetta 2** (ติดตั้งได้ด้วยคำสั่ง `softwareupdate --install-rosetta` หรือคลิกขวาที่ `Lyrisp.app` / `Zennith.app` → **Get Info** → ติ๊ก **Open using Rosetta**) จนกว่าจะใช้ตัว Build แบบ Native ARM64 จากเครื่อง Apple Silicon / GitHub Actions (`macos-latest`) ครับ
+> **Apple Silicon (MacBook M1–M4) Note:** หากใช้งานตัว Build ที่สร้างจาก Mac Intel (`x86_64`) บน MacBook ชิป M-series อาจพบปัญหาด้านการใช้งานหรือประสิทธิภาพเล็กน้อย และ**จำเป็นต้องรันผ่าน Rosetta 2** (ติดตั้งได้ด้วยคำสั่ง `softwareupdate --install-rosetta` หรือคลิกขวาที่ `Lyrisp.app` → **Get Info** → ติ๊ก **Open using Rosetta**) จนกว่าจะใช้ตัว Build แบบ Native ARM64 จากเครื่อง Apple Silicon / GitHub Actions (`macos-latest`) ครับ
 
 ---
 
