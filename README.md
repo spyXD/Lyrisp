@@ -98,8 +98,8 @@ Get the latest installers from [GitHub Releases (`v0.1`)](https://github.com/spy
 
 | Edition | Installer | Notes |
 | --- | --- | --- |
-| **Standard** | [`Zennith-macOS-Intel-Standard.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Zennith-macOS-Intel-Standard.dmg) | ~358 MB · Lightweight DSP AutoMix · Intel Mac 2017+ (or Apple Silicon via Rosetta 2) |
-| **Deluxe** | [`Zennith-macOS-Intel-Deluxe.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Zennith-macOS-Intel-Deluxe.dmg) | ~730 MB · Full `Demucs v4` + `CUE-DETR` AI Mix |
+| **Standard** | [`Lyrisp-macOS-Intel-Standard.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Lyrisp-macOS-Intel-Standard.dmg) | ~355 MB · Lightweight DSP AutoMix · Intel Mac 2017+ (or Apple Silicon via Rosetta 2) |
+| **Deluxe** | [`Lyrisp-macOS-Intel-Deluxe.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Lyrisp-macOS-Intel-Deluxe.dmg) | ~728 MB · Full `Demucs v4` + `CUE-DETR` AI Mix |
 
 > **macOS First-Launch Tip:** Drag `Lyrisp.app` *(or `Zennith.app` on older Intel releases)* to **Applications**. If macOS Gatekeeper blocks it, go to **System Settings → Privacy & Security → Open Anyway** (or run `xattr -cr /Applications/Lyrisp.app` in Terminal). You can also build native ARM64 locally via [`build_mac_app.sh`](build_mac_app.sh) and [`README_MAC.md`](README_MAC.md).
 

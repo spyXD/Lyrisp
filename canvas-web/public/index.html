@@ -3,29 +3,294 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Lyrisp API</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Lyrisp — Smart AutoMix Music Player</title>
+<link rel="icon" type="image/png" href="/lyrisp-icon.png">
 <style>
-  :root { color-scheme: dark; --bg: #0b0b0f; --card: #16161c; --line: rgba(255,255,255,0.10); --text: #f4f4f7; --muted: #9a9aab; --accent: #fa586a; }
+  :root {
+    color-scheme: dark;
+    --bg: #07080c;
+    --surface: rgba(255, 255, 255, 0.045);
+    --surface-hover: rgba(255, 255, 255, 0.075);
+    --line: rgba(255, 255, 255, 0.11);
+    --line-strong: rgba(255, 255, 255, 0.24);
+    --text: #f3f6fb;
+    --muted: #9aa4b4;
+    --white-btn: #f3f6fb;
+    --white-btn-text: #0b0d13;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-  main { width: min(100%, 460px); padding: 28px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
-  h1 { margin: 0 0 8px; font-size: 22px; letter-spacing: -0.3px; }
-  p { margin: 0 0 20px; color: var(--muted); }
-  .links { display: flex; flex-wrap: wrap; gap: 10px; }
-  a { display: inline-flex; align-items: center; padding: 10px 16px; border-radius: 12px; text-decoration: none; font-weight: 600; font-size: 14px; }
-  a.primary { background: var(--accent); color: #fff; }
-  a.secondary { background: rgba(255,255,255,0.08); color: var(--text); border: 1px solid var(--line); }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(900px 460px at 50% -10%, rgba(160, 190, 230, 0.13), transparent 70%),
+      radial-gradient(640px 360px at 85% 90%, rgba(110, 140, 185, 0.08), transparent 70%),
+      var(--bg);
+    color: var(--text);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 44px 20px 64px;
+  }
+  header.hero {
+    text-align: center;
+    padding: 20px 0 36px;
+  }
+  .appIcon {
+    width: 92px;
+    height: 92px;
+    border-radius: 22px;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55), 0 0 40px rgba(210, 228, 250, 0.12);
+    margin-bottom: 18px;
+  }
+  h1 {
+    margin: 0 0 10px;
+    font-size: clamp(34px, 5vw, 52px);
+    font-weight: 750;
+    letter-spacing: -1.2px;
+    background: linear-gradient(180deg, #ffffff 0%, #cfd8e6 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .tagline {
+    margin: 0 auto 20px;
+    max-width: 600px;
+    font-size: 17px;
+    color: var(--muted);
+  }
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+  .pill {
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #e2e8f2;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(12px);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+    margin-top: 12px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    padding: 24px;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .cardHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .cardTitle {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+  .badge {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    background: rgba(255, 255, 255, 0.03);
+  }
+  .sub {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+  .btnList {
+    display: grid;
+    gap: 10px;
+    margin-top: 4px;
+  }
+  a.btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 16px;
+    border-radius: 14px;
+    text-decoration: none;
+    transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+  }
+  a.btn:hover { transform: translateY(-1px); }
+  a.btn.primary {
+    background: var(--white-btn);
+    color: var(--white-btn-text);
+    border: 1px solid #ffffff;
+  }
+  a.btn.secondary {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+    border: 1px solid var(--line-strong);
+  }
+  a.btn.secondary:hover { background: var(--surface-hover); }
+  .btnMain { font-weight: 700; font-size: 14.5px; display: block; }
+  .btnMeta { font-size: 12px; opacity: 0.78; display: block; }
+  .arrow { font-weight: 700; font-size: 16px; opacity: 0.75; }
+  .tip {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    padding: 2px 5px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.07);
+    color: #e6ecf5;
+  }
+  .infoRow {
+    margin-top: 20px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px;
+  }
+  .miniCard {
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 18px 20px;
+  }
+  .miniCard h3 {
+    margin: 0 0 6px;
+    font-size: 14.5px;
+    color: var(--text);
+  }
+  .miniCard p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  footer {
+    margin-top: 34px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  footer a {
+    color: #dce4f0;
+    text-decoration: none;
+  }
+  footer a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
-<main>
-  <h1>Lyrisp Backend Service</h1>
-  <p>Official API endpoint for Lyrisp Desktop updates, lyrics curation, and AutoMix ML.</p>
-  <div class="links">
-    <a class="secondary" href="https://github.com/spyXD/Lyrisp/releases/latest" rel="noopener noreferrer">Download Lyrisp Releases</a>
-  </div>
-</main>
+<div class="wrap">
+  <header class="hero">
+    <img class="appIcon" src="/lyrisp-icon.png" alt="Lyrisp Icon">
+    <h1>Lyrisp</h1>
+    <p class="tagline">Smart AutoMix Music Player for Windows &amp; macOS — beat-matched DJ transitions, 4-stem AI separation, and natural 1.0x vocal handoffs.</p>
+    <div class="pills">
+      <span class="pill">Beat-Matched Mix</span>
+      <span class="pill">4-Stem AI Mix</span>
+      <span class="pill">Natural Vocals</span>
+      <span class="pill">v0.1 · GPL-3.0</span>
+    </div>
+  </header>
+
+  <section class="grid" aria-label="Download Installers">
+    <article class="card">
+      <div class="cardHead">
+        <h2 class="cardTitle">Windows</h2>
+        <span class="badge">Win 10 / 11 · x64</span>
+      </div>
+      <p class="sub">Embedded Python 3.11 (<code>pythonw.exe</code>) included — no manual Python setup and no terminal window.</p>
+      <div class="btnList">
+        <a class="btn primary" href="https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/LyrispSetup-Deluxe.exe" rel="noopener noreferrer">
+          <span>
+            <span class="btnMain">Download Deluxe (AI Mix)</span>
+            <span class="btnMeta">LyrispSetup-Deluxe.exe · ~253 MB · Demucs v4 + CUE-DETR</span>
+          </span>
+          <span class="arrow">↓</span>
+        </a>
+        <a class="btn secondary" href="https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/LyrispSetup-Standard.exe" rel="noopener noreferrer">
+          <span>
+            <span class="btnMain">Download Standard (Lite)</span>
+            <span class="btnMeta">LyrispSetup-Standard.exe · ~253 MB · Fast DSP Mix</span>
+          </span>
+          <span class="arrow">↓</span>
+        </a>
+      </div>
+      <p class="tip">If Windows SmartScreen appears on first launch, click <b>More info → Run anyway</b>. No admin rights needed.</p>
+    </article>
+
+    <article class="card">
+      <div class="cardHead">
+        <h2 class="cardTitle">macOS</h2>
+        <span class="badge">macOS 12+ · Intel &amp; Rosetta 2</span>
+      </div>
+      <p class="sub">Drag <b>Lyrisp.app</b> to Applications. First launch sets up the audio engine in the background.</p>
+      <div class="btnList">
+        <a class="btn primary" href="https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Lyrisp-macOS-Intel-Deluxe.dmg" rel="noopener noreferrer">
+          <span>
+            <span class="btnMain">Download Deluxe (AI Mix)</span>
+            <span class="btnMeta">Lyrisp-macOS-Intel-Deluxe.dmg · ~728 MB · Demucs v4 + CUE-DETR</span>
+          </span>
+          <span class="arrow">↓</span>
+        </a>
+        <a class="btn secondary" href="https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Lyrisp-macOS-Intel-Standard.dmg" rel="noopener noreferrer">
+          <span>
+            <span class="btnMain">Download Standard (Lite)</span>
+            <span class="btnMeta">Lyrisp-macOS-Intel-Standard.dmg · ~355 MB · Fast DSP Mix</span>
+          </span>
+          <span class="arrow">↓</span>
+        </a>
+      </div>
+      <p class="tip">Apple Silicon (M1–M4): enable <b>Open using Rosetta</b> in Get Info. If Gatekeeper prompts, run <code>xattr -cr /Applications/Lyrisp.app</code>.</p>
+    </article>
+  </section>
+
+  <section class="infoRow" aria-label="Highlights">
+    <div class="miniCard">
+      <h3>Standard vs Deluxe</h3>
+      <p><b>Standard</b> uses a lightweight DSP beat-grid mix (4 GB+ RAM). <b>Deluxe</b> runs 4-stem Demucs v4 &amp; CUE-DETR neural cues (8 GB+ RAM, 4 GB+ VRAM recommended).</p>
+    </div>
+    <div class="miniCard">
+      <h3>Privacy &amp; Local Security</h3>
+      <p>No name, email, or passwords collected. Spotify OAuth tokens &amp; optional AI keys stay <b>AES-256-GCM encrypted on your device</b>. Telemetry can be toggled off anytime.</p>
+    </div>
+  </section>
+
+  <footer>
+    <span>Lyrisp Audio · Open-source GPL-3.0</span>
+    <div>
+      <a href="https://github.com/spyXD/Lyrisp" rel="noopener noreferrer">GitHub</a>
+      &nbsp;·&nbsp;
+      <a href="https://github.com/spyXD/Lyrisp/releases/latest" rel="noopener noreferrer">All Releases</a>
+    </div>
+  </footer>
+</div>
 </body>
 </html>
