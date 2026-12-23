@@ -71,7 +71,7 @@ GEMINI_FLASH_LITE_MODELS = (
     "gemini-2.5-flash-lite",
     "gemini-flash-lite-latest",
 )
-DEFAULT_TELEMETRY_API_BASE = "https://zennith-pc-public-two.vercel.app/api"
+DEFAULT_TELEMETRY_API_BASE = "https://lyrisp.vercel.app/api"
 SPATIAL_LAYOUT_PROFILES: dict[str, tuple[float, float]] = {
     "2.1": (1.35, 0.90),
     "3.1": (1.65, 0.88),
@@ -2637,7 +2637,7 @@ def _resolve_api_base(telemetry_url: str) -> str:
     if not raw:
         return DEFAULT_TELEMETRY_API_BASE
     parsed = urlparse(raw)
-    if parsed.scheme != "https" or (parsed.hostname or "").lower() != "zennith-pc-public-two.vercel.app":
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in ("lyrisp.vercel.app", "zennith-pc-public-two.vercel.app"):
         return DEFAULT_TELEMETRY_API_BASE
     if raw.endswith("/api/telemetry"):
         return raw[: -len("/telemetry")]
@@ -3321,6 +3321,7 @@ _TRUSTED_PATCH_REDIRECT_HOSTS = {
     "raw.githubusercontent.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
+    "lyrisp.vercel.app",
     "zennith-pc-public-two.vercel.app",
 }
 
@@ -3334,7 +3335,7 @@ def _is_trusted_initial_patch_url(parsed) -> bool:
     host = (parsed.hostname or "").lower()
     if parsed.scheme != "https" or not host:
         return False
-    if host == "zennith-pc-public-two.vercel.app":
+    if host in ("lyrisp.vercel.app", "zennith-pc-public-two.vercel.app"):
         return True
     if host in ("github.com", "raw.githubusercontent.com"):
         return _is_trusted_repo_path(parsed.path)
@@ -3349,7 +3350,7 @@ def _validate_https_url(url: str, label: str) -> str:
     if not _is_trusted_initial_patch_url(parsed):
         raise HTTPException(
             status_code=400,
-            detail=f"{label} must be an https:// URL inside github.com/spyXD/Lyrisp or zennith-pc-public-two.vercel.app",
+            detail=f"{label} must be an https:// URL inside github.com/spyXD/Lyrisp or lyrisp.vercel.app",
         )
     return clean
 

@@ -144,7 +144,7 @@ data class PcSettingsState(
     val enableLocalLlm: Boolean = false,
     val localLlmEndpoint: String = "http://127.0.0.1:11434",
     val localLlmModel: String = "gemma4:e2b",
-    val telemetrySyncUrl: String = "https://zennith-pc-public-two.vercel.app/api/telemetry",
+    val telemetrySyncUrl: String = "https://lyrisp.vercel.app/api/telemetry",
     val onlineSyncEnabled: Boolean = true,
     val automixFeedbackPromptEnabled: Boolean = true,
     val llmConsentMtime: Long = 0L,
@@ -236,8 +236,8 @@ object PcSettingsStore {
             telemetrySyncUrl = props.getProperty("telemetry_sync_url")?.trim()?.takeIf { raw ->
                 val uri = runCatching { java.net.URI(raw) }.getOrNull()
                 uri?.scheme.equals("https", ignoreCase = true) &&
-                    uri?.host.equals("zennith-pc-public-two.vercel.app", ignoreCase = true)
-            } ?: "https://zennith-pc-public-two.vercel.app/api/telemetry",
+                    uri?.host?.lowercase() in setOf("lyrisp.vercel.app", "zennith-pc-public-two.vercel.app")
+            } ?: "https://lyrisp.vercel.app/api/telemetry",
             onlineSyncEnabled = props.getProperty("online_sync_enabled")?.toBooleanStrictOrNull() ?: true,
             automixFeedbackPromptEnabled = props.getProperty("automix_feedback_prompt_enabled")?.toBooleanStrictOrNull() ?: true,
             llmConsentMtime = consent?.second ?: savedConsentMtime,

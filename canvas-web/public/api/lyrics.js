@@ -66,7 +66,7 @@ function getParam(req, url, key, fallback = "") {
   return v !== null ? String(v) : fallback;
 }
 
-const CANONICAL_HOST = "zennith-pc-public-two.vercel.app";
+const CANONICAL_HOST = "lyrisp.vercel.app";
 
 async function notifyReviewers(videoId, title, artist, lang, sig) {
   if (!sig || !process.env.DISCORD_WEBHOOK_URL) return;

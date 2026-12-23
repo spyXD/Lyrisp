@@ -29,6 +29,7 @@ function readBool(fields, key, fallback = false) {
 }
 
 const TRUSTED_REPO_PREFIXES = ["/spyxd/lyrisp/", "/spyxd/zennith-pc-/"];
+const TRUSTED_APP_HOSTS = new Set(["lyrisp.vercel.app", "zennith-pc-public-two.vercel.app"]);
 
 function safeTrustedUrl(raw) {
   const s = String(raw || "").trim();
@@ -38,7 +39,7 @@ function safeTrustedUrl(raw) {
     if (u.protocol !== "https:" || !u.host) return "";
     const host = u.hostname.toLowerCase();
     const path = u.pathname.toLowerCase();
-    if (host === "zennith-pc-public-two.vercel.app") return s;
+    if (TRUSTED_APP_HOSTS.has(host)) return s;
     if ((host === "github.com" || host === "raw.githubusercontent.com") && TRUSTED_REPO_PREFIXES.some((p) => path.startsWith(p))) {
       return s;
     }

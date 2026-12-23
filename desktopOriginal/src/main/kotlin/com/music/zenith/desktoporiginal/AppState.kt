@@ -170,7 +170,7 @@ object MissingLyricsStore {
     private fun postTelemetryJsonAsync(jsonBody: String) {
         Thread {
             runCatching {
-                val url = java.net.URL("https://zennith-pc-public-two.vercel.app/api/telemetry")
+                val url = java.net.URL("https://lyrisp.vercel.app/api/telemetry")
                 val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 6000
@@ -206,7 +206,7 @@ object MissingLyricsStore {
                     put("os", System.getProperty("os.name") ?: "Windows")
                     put("edition", edition)
                 }.toString()
-                val url = java.net.URL("https://zennith-pc-public-two.vercel.app/api/telemetry")
+                val url = java.net.URL("https://lyrisp.vercel.app/api/telemetry")
                 val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 8000
@@ -974,8 +974,8 @@ object DesktopUpdater {
         val trimmed = telemetrySyncUrl.trim()
         val parsed = runCatching { URI(trimmed) }.getOrNull()
         val trustedHost = parsed?.scheme.equals("https", ignoreCase = true) &&
-            parsed?.host.equals("zennith-pc-public-two.vercel.app", ignoreCase = true)
-        if (!trustedHost) return "https://zennith-pc-public-two.vercel.app/api/patch"
+            parsed?.host?.lowercase() in setOf("lyrisp.vercel.app", "zennith-pc-public-two.vercel.app")
+        if (!trustedHost) return "https://lyrisp.vercel.app/api/patch"
         return when {
             trimmed.contains("/api/telemetry") -> trimmed.replace("/api/telemetry", "/api/patch")
             else -> "${trimmed.trimEnd('/')}/api/patch"
@@ -1104,7 +1104,7 @@ object DesktopUpdater {
         val path = uri.path?.lowercase().orEmpty()
         if (!uri.scheme.equals("https", ignoreCase = true)) return false
         return when (host) {
-            "zennith-pc-public-two.vercel.app" -> true
+            "lyrisp.vercel.app", "zennith-pc-public-two.vercel.app" -> true
             "github.com", "raw.githubusercontent.com" -> path.startsWith("/spyxd/lyrisp/") || path.startsWith("/spyxd/zennith-pc-/")
             else -> false
         }

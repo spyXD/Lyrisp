@@ -619,7 +619,7 @@ object OnlineTelemetrySync {
     private fun isTrustedTelemetryUrl(raw: String): Boolean {
         val uri = runCatching { java.net.URI(raw.trim()) }.getOrNull() ?: return false
         return uri.scheme.equals("https", ignoreCase = true) &&
-            uri.host.equals("zennith-pc-public-two.vercel.app", ignoreCase = true)
+            uri.host?.lowercase() in setOf("lyrisp.vercel.app", "zennith-pc-public-two.vercel.app")
     }
 
     private suspend fun postJson(url: String, body: String): Boolean = runCatching {

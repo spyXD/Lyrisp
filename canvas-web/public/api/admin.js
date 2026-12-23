@@ -128,11 +128,12 @@ function normalizeLinesJsonForAdmin(rawStr) {
 }
 
 const TRUSTED_REPO_PREFIXES = ["/spyxd/lyrisp/", "/spyxd/zennith-pc-/"];
+const TRUSTED_APP_HOSTS = new Set(["lyrisp.vercel.app", "zennith-pc-public-two.vercel.app"]);
 
 function isTrustedReleaseUrl(u) {
   const host = u.hostname.toLowerCase();
   const path = u.pathname.toLowerCase();
-  if (host === "zennith-pc-public-two.vercel.app") return true;
+  if (TRUSTED_APP_HOSTS.has(host)) return true;
   if (host === "github.com" || host === "raw.githubusercontent.com") {
     return TRUSTED_REPO_PREFIXES.some((p) => path.startsWith(p));
   }
