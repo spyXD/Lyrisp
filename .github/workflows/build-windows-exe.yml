@@ -116,15 +116,8 @@ jobs:
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           & $csc /nologo /target:winexe /out:"$root\scripts\LyrispInstallerUI.exe" /lib:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Drawing.dll /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll /resource:"$png,lyrisp-icon.png" /win32icon:"$ico" "$root\scripts\LyrispInstallerUI.cs"
           if ($LASTEXITCODE -ne 0) { throw "WPF Installer UI compile failed" }
-          & $makensis /DAPP_NAME="Lyrisp" /DEDITION="Standard" /DSRC_DIR="$root\win-bundle-Standard" /DOUT_FILE="$root\LyrispSetup-Standard.exe" /DICON_PATH="$ico" scripts\LyrispSetup.nsi
-          if ($LASTEXITCODE -ne 0) { throw "NSIS Standard build failed" }
-
-          # Try single-file NSIS Deluxe installer (NSIS has a 2 GB payload limit; keep .7z* if exceeded)
-          & $makensis /DINCLUDE_DELUXE=1 /DAPP_NAME="Lyrisp" /DEDITION="Deluxe" /DSRC_DIR="$root\win-bundle-Deluxe" /DOUT_FILE="$root\LyrispSetup-Deluxe.exe" /DICON_PATH="$ico" scripts\LyrispSetup.nsi
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "LyrispSetup-Deluxe.exe") -or ((Get-Item "LyrispSetup-Deluxe.exe").Length -gt 2090000000)) {
-            Write-Host "LyrispSetup-Deluxe.exe exceeded NSIS/GitHub 2GB limit; keeping Lyrisp-Windows-Deluxe.7z* archive."
-            Remove-Item "LyrispSetup-Deluxe.exe" -Force -ErrorAction SilentlyContinue
-          }
+          & $makensis /DAPP_NAME="Lyrisp" /DEDITION="Unified" /DSRC_DIR="$root\win-bundle-Standard" /DOUT_FILE="$root\LyrispSetup.exe" /DICON_PATH="$ico" scripts\LyrispSetup.nsi
+          if ($LASTEXITCODE -ne 0) { throw "NSIS Unified build failed" }
 
       - name: Upload Windows Standard Artifact
         uses: actions/upload-artifact@v4
@@ -151,7 +144,6 @@ jobs:
             gh release create desktop-latest --title "Lyrisp Desktop (Latest)" --notes "Automated desktop builds for Windows and macOS (Standard & Deluxe editions)." --latest 2>$null
             Start-Sleep -Seconds 2
           }
-          $assets = @("LyrispSetup-Standard.exe", "Lyrisp-Windows-Standard.zip")
-          if (Test-Path "LyrispSetup-Deluxe.exe") { $assets += "LyrispSetup-Deluxe.exe" }
+          $assets = @("LyrispSetup.exe", "Lyrisp-Windows-Standard.zip")
           $assets += (Get-ChildItem -Filter "Lyrisp-Windows-Deluxe.7z*" | Select-Object -ExpandProperty Name)
           gh release upload desktop-latest @assets --clobber

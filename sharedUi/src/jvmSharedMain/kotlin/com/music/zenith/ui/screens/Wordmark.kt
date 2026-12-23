@@ -18,11 +18,11 @@ import com.music.zenith.sharedui.resources.*
 import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.painterResource
 
-/** ic_logo's viewport, 730 x 484. */
-private const val WORDMARK_ASPECT = 730f / 484f
+/** ic_logo's viewport, 512 x 512. */
+private const val WORDMARK_ASPECT = 1f
 
-/** The mark's ink ends at 464 of the viewport's 484, so its box hangs a little below it. */
-private const val WORDMARK_INK_BOTTOM = 0.96f
+/** The mark's ink ends near the bottom of the viewport. */
+private const val WORDMARK_INK_BOTTOM = 0.91f
 
 /** How far the word is raised against the mark, as a share of the word's own height. */
 private const val WORDMARK_TEXT_LIFT = 0.03f
@@ -53,7 +53,7 @@ internal fun Wordmark(
                 modifier = Modifier.height(logoHeight).aspectRatio(WORDMARK_ASPECT),
             )
             Text(
-                text = "Music",
+                text = "Lyrisp",
                 color = color,
                 fontSize = fontSize,
                 fontWeight = FontWeight.SemiBold,

@@ -106,6 +106,7 @@ namespace ZennithInstaller
 
         // State
         private bool _licenseAccepted = false;
+        private bool _installDeluxe = false;
         private bool _installLlm = false;
         private bool _createShortcut = true;
         private bool _launchAfter = true;
@@ -120,7 +121,8 @@ namespace ZennithInstaller
 
         public InstallerWindow(string edition, string payloadZip)
         {
-            _edition = string.IsNullOrWhiteSpace(edition) ? "standard" : edition.ToLowerInvariant();
+            _edition = string.IsNullOrWhiteSpace(edition) ? "unified" : edition.ToLowerInvariant();
+            _installDeluxe = (_edition == "deluxe");
             _payloadZip = payloadZip ?? "";
 
             Title = "Lyrisp Setup";
@@ -321,7 +323,9 @@ namespace ZennithInstaller
 
         private void RenderStep()
         {
-            string edLabel = _edition == "deluxe" ? "Deluxe Edition · v0.1" : "Standard Edition · v0.1";
+            string edLabel = _edition == "unified"
+                ? "Windows Setup · v0.1"
+                : (_edition == "deluxe" ? "Deluxe Edition · v0.1" : "Standard Edition · v0.1");
             _lblBadge.Text = edLabel;
             _btnCancel.Content = T("ยกเลิก", "Cancel");
             _btnBack.Content = T("ย้อนกลับ", "Back");
@@ -418,11 +422,14 @@ namespace ZennithInstaller
                 Padding = new Thickness(14, 12, 14, 12),
                 Child = new TextBlock
                 {
-                    Text = _edition == "deluxe"
-                        ? T("• เวอร์ชัน Deluxe: รวม Lyrisp Desktop + เอ็นจินเสียง + AI แยกเสียง/AutoMix (ติดตั้งแพ็กเกจ AI เพิ่มอัตโนมัติเมื่อเปิดครั้งแรก)",
-                            "• Deluxe Edition: Lyrisp Desktop + Audio Engine + AI Stem/AutoMix support (AI packages auto-setup on first launch).")
-                        : T("• เวอร์ชัน Standard: รวม Lyrisp Desktop + เอ็นจินเสียง + ตัวเล่น/แปลเนื้อเพลงแบบเบา ประหยัดพื้นที่เครื่อง",
-                            "• Standard Edition: Lyrisp Desktop + lightweight Audio & Lyrics engine."),
+                    Text = _edition == "unified"
+                        ? T("• ตัวติดตั้งเดียวครบ: เลือกใช้โหมด Standard (เบา เปิดเร็ว) หรือติ๊กเพิ่ม Deluxe Audio AI (แยก 4 เสียง Demucs v4 + CUE-DETR) ได้ในขั้นตอนถัดไป",
+                            "• All-in-one installer: Choose Standard (fast, lightweight) or add Deluxe Audio AI (Demucs v4 4-stem & CUE-DETR) in the next step.")
+                        : (_edition == "deluxe"
+                            ? T("• เวอร์ชัน Deluxe: รวม Lyrisp Desktop + เอ็นจินเสียง + AI แยกเสียง/AutoMix (ติดตั้งแพ็กเกจ AI เพิ่มอัตโนมัติเมื่อเปิดครั้งแรก)",
+                                "• Deluxe Edition: Lyrisp Desktop + Audio Engine + AI Stem/AutoMix support (AI packages auto-setup on first launch).")
+                            : T("• เวอร์ชัน Standard: รวม Lyrisp Desktop + เอ็นจินเสียง + ตัวเล่น/แปลเนื้อเพลงแบบเบา ประหยัดพื้นที่เครื่อง",
+                                "• Standard Edition: Lyrisp Desktop + lightweight Audio & Lyrics engine.")),
                     Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
                     FontSize = 13, TextWrapping = TextWrapping.Wrap
                 }
@@ -514,16 +521,18 @@ namespace ZennithInstaller
             };
             stack.Children.Add(coreChk);
 
-            if (_edition == "deluxe")
+            var deluxeChk = new CheckBox
             {
-                stack.Children.Add(new CheckBox
-                {
-                    IsChecked = true, IsEnabled = false, Foreground = new SolidColorBrush(Color.FromRgb(3, 105, 161)), FontSize = 13,
-                    Margin = new Thickness(0, 0, 0, 10),
-                    Content = T("Deluxe Audio AI (Demucs & AutoMix — เตรียมตอนเปิดใช้งานครั้งแรก)",
-                                "Deluxe Audio AI (Demucs & AutoMix — prepared on first launch)")
-                });
-            }
+                IsChecked = _installDeluxe,
+                Foreground = new SolidColorBrush(Color.FromRgb(3, 105, 161)),
+                FontSize = 13.5,
+                Margin = new Thickness(0, 0, 0, 10),
+                Content = T("Deluxe Audio AI (Demucs v4 + CUE-DETR — โหลดเพิ่ม ~3.8 GB จาก PyTorch/PyPI เมื่อเปิดครั้งแรก, แนะนำ RAM 16 GB / GPU > 4 GB)",
+                            "Deluxe Audio AI (Demucs v4 + CUE-DETR — ~3.8 GB official PyTorch/PyPI setup on first launch; 16 GB RAM / 4 GB+ VRAM rec.)")
+            };
+            deluxeChk.Checked += (s, e) => _installDeluxe = true;
+            deluxeChk.Unchecked += (s, e) => _installDeluxe = false;
+            stack.Children.Add(deluxeChk);
 
             var llmChk = new CheckBox
             {
@@ -708,6 +717,8 @@ namespace ZennithInstaller
                     Dispatcher.Invoke(() => { _progressBar.Value = 92; _progressText.Text = T("กำลังบันทึกการตั้งค่าและสร้างทางลัด...", "Saving preferences & shortcuts..."); });
                     string engineDir = System.IO.Path.Combine(_installDir, "pc-audio-engine");
                     Directory.CreateDirectory(engineDir);
+                    File.WriteAllText(System.IO.Path.Combine(engineDir, "edition.json"),
+                        "{\"edition\":\"" + (_installDeluxe ? "deluxe" : "standard") + "\"}", new UTF8Encoding(false));
                     File.WriteAllText(System.IO.Path.Combine(engineDir, "app_lang.json"),
                         "{\"lang\":\"" + (_isThai ? "th" : "en") + "\"}", new UTF8Encoding(false));
                     File.WriteAllText(System.IO.Path.Combine(engineDir, "llm_consent.json"),

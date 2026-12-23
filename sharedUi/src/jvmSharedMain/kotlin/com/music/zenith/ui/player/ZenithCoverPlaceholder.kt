@@ -15,8 +15,8 @@ import androidx.compose.ui.graphics.Color
 import com.music.zenith.sharedui.resources.*
 import org.jetbrains.compose.resources.painterResource
 
-/** ic_logo's viewport, 730 x 484. */
-private const val LOGO_ASPECT = 730f / 484f
+/** ic_logo's viewport, 512 x 512. */
+private const val LOGO_ASPECT = 1f
 
 /**
  * What a cover shows until its art has loaded: the Zenith mark over a soft

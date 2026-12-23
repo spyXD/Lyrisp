@@ -128,7 +128,7 @@ private fun MixCoverCard(
             }
             Column(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 11.dp, end = 12.dp)) {
                 Text(
-                    text = "Music",
+                    text = "Lyrisp",
                     color = Color.White.copy(alpha = 0.85f),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,

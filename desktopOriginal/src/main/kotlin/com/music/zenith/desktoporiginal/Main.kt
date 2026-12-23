@@ -48,7 +48,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.Font as PlatformFont
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -164,6 +167,50 @@ fun main() {
             }.getOrNull()
         }
 
+        val lyrispTypography = remember {
+            val baseTypography = Typography()
+            val fontsDir = java.io.File(System.getenv("WINDIR") ?: "C:\\Windows", "Fonts")
+            val fontList = buildList<Font> {
+                val pairs = listOf(
+                    "segoeui.ttf" to FontWeight.Normal,
+                    "segoeuib.ttf" to FontWeight.Bold,
+                    "LeelaUI.ttf" to FontWeight.Normal,
+                    "LeelaUIb.ttf" to FontWeight.Bold,
+                    "leelawad.ttf" to FontWeight.Normal,
+                    "malgun.ttf" to FontWeight.Normal,
+                    "tahoma.ttf" to FontWeight.Normal,
+                )
+                for ((fname, weight) in pairs) {
+                    val f = java.io.File(fontsDir, fname)
+                    if (f.isFile) {
+                        runCatching { add(PlatformFont(f, weight = weight)) }
+                    }
+                }
+            }
+            if (fontList.isEmpty()) {
+                baseTypography
+            } else {
+                val ff = FontFamily(fontList)
+                Typography(
+                    displayLarge = baseTypography.displayLarge.copy(fontFamily = ff),
+                    displayMedium = baseTypography.displayMedium.copy(fontFamily = ff),
+                    displaySmall = baseTypography.displaySmall.copy(fontFamily = ff),
+                    headlineLarge = baseTypography.headlineLarge.copy(fontFamily = ff),
+                    headlineMedium = baseTypography.headlineMedium.copy(fontFamily = ff),
+                    headlineSmall = baseTypography.headlineSmall.copy(fontFamily = ff),
+                    titleLarge = baseTypography.titleLarge.copy(fontFamily = ff),
+                    titleMedium = baseTypography.titleMedium.copy(fontFamily = ff),
+                    titleSmall = baseTypography.titleSmall.copy(fontFamily = ff),
+                    bodyLarge = baseTypography.bodyLarge.copy(fontFamily = ff),
+                    bodyMedium = baseTypography.bodyMedium.copy(fontFamily = ff),
+                    bodySmall = baseTypography.bodySmall.copy(fontFamily = ff),
+                    labelLarge = baseTypography.labelLarge.copy(fontFamily = ff),
+                    labelMedium = baseTypography.labelMedium.copy(fontFamily = ff),
+                    labelSmall = baseTypography.labelSmall.copy(fontFamily = ff),
+                )
+            }
+        }
+
         // Single borderless undecorated Window: ZERO flicker on F11 Fullscreen toggle!
         Window(
             onCloseRequest = {
@@ -189,14 +236,53 @@ fun main() {
                 }
             },
         ) {
-            MaterialTheme(colorScheme = ZenithDarkColors) {
+            val isFloating = windowState.placement == WindowPlacement.Floating
+            DisposableEffect(window, isFloating) {
+                fun updateWindowShape() {
+                    runCatching {
+                        window.shape = if (isFloating && window.width > 0 && window.height > 0) {
+                            java.awt.geom.RoundRectangle2D.Double(
+                                0.0,
+                                0.0,
+                                window.width.toDouble(),
+                                window.height.toDouble(),
+                                24.0,
+                                24.0,
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                }
+                updateWindowShape()
+                val listener = object : java.awt.event.ComponentAdapter() {
+                    override fun componentResized(e: java.awt.event.ComponentEvent?) = updateWindowShape()
+                }
+                window.addComponentListener(listener)
+                onDispose { window.removeComponentListener(listener) }
+            }
+
+            MaterialTheme(colorScheme = ZenithDarkColors, typography = lyrispTypography) {
                 CompositionLocalProvider(
                     LocalPullToRefreshEnabled provides false,
                     LocalPcGraphicsConfig provides session.pcSettings.toGraphicsConfig(),
                     LocalAppLanguage provides session.pcSettings.appLanguage,
                 ) {
                     val isFullscreen = windowState.placement == WindowPlacement.Fullscreen
-                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF08080C))) {
+                    val outerShape = if (isFloating) RoundedCornerShape(12.dp) else androidx.compose.ui.graphics.RectangleShape
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(outerShape)
+                            .background(Color(0xFF08080C))
+                            .then(
+                                if (isFloating) {
+                                    Modifier.border(0.75.dp, Color.White.copy(alpha = 0.14f), outerShape)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
                         ZenithOriginalApp(
                             session = session,
                             windowState = windowState,

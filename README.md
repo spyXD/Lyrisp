@@ -89,8 +89,8 @@ Get the latest installers from [GitHub Releases (`v0.1`)](https://github.com/spy
 
 | Edition | Installer | Notes |
 | --- | --- | --- |
-| **Standard** | [`LyrispSetup-Standard.exe`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/LyrispSetup-Standard.exe) | ~253 MB · Embedded Python 3.11 (`pythonw.exe`, zero terminal) · Lightweight DSP AutoMix · No admin required |
-| **Deluxe** | [`LyrispSetup-Deluxe.exe`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/LyrispSetup-Deluxe.exe) | ~253 MB · Embedded Python 3.11 (`pythonw.exe`, zero terminal) · Full `Demucs v4` + `CUE-DETR` AI Mix |
+| **Standard** | [`LyrispSetup.exe`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/LyrispSetup.exe) *(Unified Installer)* | ~253 MB · Embedded Python 3.11 (`pythonw.exe`, zero terminal) · Choose **Standard** or **Deluxe AI** during setup |
+| **Deluxe** | [`LyrispSetup.exe`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/LyrispSetup.exe) *(Tick **Deluxe Audio AI** during setup)* | Same ~253 MB installer · Tick **Deluxe Audio AI** to auto-setup `Demucs v4` + `CUE-DETR` (~3.8 GB from official PyTorch/PyPI) |
 
 > **Windows SmartScreen Note:** Because `v0.1` installers are not yet code-signed with a commercial certificate, Windows SmartScreen may show *"Windows protected your PC"* on first run. Click **More info → Run anyway** to start the Liquid Glass installer.
 

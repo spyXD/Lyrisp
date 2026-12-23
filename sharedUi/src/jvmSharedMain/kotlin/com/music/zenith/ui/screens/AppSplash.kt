@@ -105,7 +105,7 @@ fun AppSplash(
                         mark(font * SPLASH_MARK_TO_FONT)
                     }
                     Text(
-                        text = "Music",
+                        text = "Lyrisp",
                         color = Color.White,
                         fontSize = with(LocalDensity.current) { font.toSp() },
                         fontWeight = FontWeight.SemiBold,

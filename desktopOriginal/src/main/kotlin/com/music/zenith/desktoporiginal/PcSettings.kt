@@ -49,7 +49,7 @@ enum class PerformanceProfile(
 ) {
     ULTRA(
         id = "ultra",
-        label = "Ultra (120+ FPS)",
+        label = "Ultra",
         detail = "Full Liquid Glass + high-res Haze + background motion & word-lift lyrics",
         hazeInputScale = 0.40f,
         enableDynamicBlur = true,
@@ -70,7 +70,7 @@ enum class PerformanceProfile(
     LITE(
         id = "lite",
         label = "Reduce Blur & Motion",
-        detail = "Frosted solid glass (no live blur pass) + static backdrop for maximum FPS",
+        detail = "Frosted solid glass (no live blur pass) + static backdrop for lowest resource usage",
         hazeInputScale = 0.20f,
         enableDynamicBlur = false,
         blurStrength = 0.0f,

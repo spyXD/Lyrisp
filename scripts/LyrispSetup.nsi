@@ -8,10 +8,10 @@ Unicode true
   !define APP_NAME "Lyrisp"
 !endif
 !ifndef EDITION
-  !define EDITION "Standard"
+  !define EDITION "Unified"
 !endif
 !ifndef OUT_FILE
-  !define OUT_FILE "LyrispSetup-${EDITION}.exe"
+  !define OUT_FILE "LyrispSetup.exe"
 !endif
 
 Name "${APP_NAME}"
