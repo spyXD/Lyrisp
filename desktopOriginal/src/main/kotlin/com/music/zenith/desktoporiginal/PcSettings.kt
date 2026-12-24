@@ -186,6 +186,7 @@ data class PcSettingsState(
     val glassBlurStrength: Float = 0.80f,
     val hazeInputScale: Float = 0.28f,
     val reduceAnimation: Boolean = false,
+    val highRefreshRate120Fps: Boolean = false,
     val enableAnimatedCanvas: Boolean = true,
     val lyricWordMotion: Boolean = true,
     val prioritizeWordSync: Boolean = true,
@@ -267,6 +268,7 @@ object PcSettingsStore {
             glassBlurStrength = props.getProperty("glass_blur_strength")?.toFloatOrNull()?.coerceIn(0f, 1.2f) ?: profile.blurStrength,
             hazeInputScale = props.getProperty("haze_input_scale")?.toFloatOrNull()?.coerceIn(0.18f, 0.50f) ?: profile.hazeInputScale,
             reduceAnimation = props.getProperty("reduce_animation")?.toBooleanStrictOrNull() ?: !profile.enableBgMotion,
+            highRefreshRate120Fps = props.getProperty("high_refresh_rate_120fps")?.toBooleanStrictOrNull() ?: false,
             enableAnimatedCanvas = props.getProperty("enable_animated_canvas")?.toBooleanStrictOrNull() ?: true,
             lyricWordMotion = props.getProperty("lyric_word_motion")?.toBooleanStrictOrNull() ?: true,
             prioritizeWordSync = props.getProperty("prioritize_word_sync")?.toBooleanStrictOrNull() ?: true,
@@ -315,6 +317,7 @@ object PcSettingsStore {
                 setProperty("glass_blur_strength", state.glassBlurStrength.toString())
                 setProperty("haze_input_scale", state.hazeInputScale.toString())
                 setProperty("reduce_animation", state.reduceAnimation.toString())
+                setProperty("high_refresh_rate_120fps", state.highRefreshRate120Fps.toString())
                 setProperty("enable_animated_canvas", state.enableAnimatedCanvas.toString())
                 setProperty("lyric_word_motion", state.lyricWordMotion.toString())
                 setProperty("prioritize_word_sync", state.prioritizeWordSync.toString())
@@ -537,6 +540,13 @@ fun PcSettingsDialog(
                             subtitle = uiText("ปิด = กระจกฝ้าทึบ (เฟรมเรต GPU ลื่นที่สุด)", "Off = frosted solid glass (fastest GPU frame rate)"),
                             checked = cur.enableDynamicBlur,
                             onToggle = { onUpdateSettings(cur.copy(enableDynamicBlur = it)) },
+                        )
+
+                        SettingsToggleRow(
+                            title = uiText("โหมด 120 FPS (ค่าเริ่มต้น 60 FPS)", "120 FPS Smooth Mode (Default 60 FPS)"),
+                            subtitle = uiText("เปิดเพื่อรัน 120+ FPS (ปิด = 60 FPS เพื่อประหยัด CPU และลดความร้อน)", "On = 120+ FPS · Off = 60 FPS to save CPU and reduce heat"),
+                            checked = cur.highRefreshRate120Fps,
+                            onToggle = { onUpdateSettings(cur.copy(highRefreshRate120Fps = it)) },
                         )
 
                         if (cur.enableDynamicBlur) {
@@ -1158,6 +1168,16 @@ fun EditionFeatureNoticeDialog(
                     }
                 }
             }
+            Text(
+                text = uiText(
+                    "คำเตือน (v0.1): อย่ากดเปิดทุกฟังก์ชันหนักพร้อมกัน (เช่น Smart DJ + Local LLM + 120 FPS + Live Blur) ไม่งั้นอาจมีปัญหาแอปดับหรือกินทรัพยากรมากเกินไป",
+                    "Warning (v0.1): Avoid turning on all heavy features simultaneously (Smart DJ + Local LLM + 120 FPS + Live Blur), or it may cause crashes or excessive resource usage.",
+                ),
+                color = Color(0xFFFF6961),
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (availableUpdate != null) {
                     Button(

@@ -115,8 +115,8 @@ fun LyricsOverlayMenuPopup(
     FrostedPopover(haze, width = 286.dp) {
         OverlayMenuRow(
             icon = Icons.Rounded.RecordVoiceOver,
-            title = if (session.showPronunciation) "Hide Pronunciation" else "Show Pronunciation",
-            subtitle = "${session.lyricsPrefs.pronunciationProvider.label} · คลิกขวาเลือกค่าย",
+            title = if (session.showPronunciation) uiText("ซ่อนคำอ่าน", "Hide Pronunciation") else uiText("แสดงคำอ่าน", "Show Pronunciation"),
+            subtitle = "${session.lyricsPrefs.pronunciationProvider.localizedLabel()} · ${uiText("คลิกขวาเลือกค่าย", "Right-click to switch")}",
             onLeftClick = {
                 session.showPronunciation = !session.showPronunciation
             },
@@ -129,8 +129,8 @@ fun LyricsOverlayMenuPopup(
             ?: session.lyricsPrefs.translationLang.uppercase()
         OverlayMenuRow(
             icon = Icons.Rounded.Translate,
-            title = if (session.showTranslation) "Hide Translation ($langName)" else "Show Translation ($langName)",
-            subtitle = "${session.activeTranslatorLabel ?: session.lyricsPrefs.translationProvider.label} · คลิกขวาเลือกค่าย/ภาษา",
+            title = if (session.showTranslation) uiText("ซ่อนคำแปล ($langName)", "Hide Translation ($langName)") else uiText("แสดงคำแปล ($langName)", "Show Translation ($langName)"),
+            subtitle = "${session.activeTranslatorLabel ?: session.lyricsPrefs.translationProvider.localizedLabel()} · ${uiText("คลิกขวาเลือกค่าย/ภาษา", "Right-click for provider/language")}",
             onLeftClick = {
                 session.showTranslation = !session.showTranslation
             },
@@ -142,11 +142,11 @@ fun LyricsOverlayMenuPopup(
         HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(vertical = 4.dp))
         val activeSrcLabel = session.lyricsSource?.label
             ?: session.lyricsPrefs.lyricsSource?.label
-            ?: "Auto (Word-by-Word)"
+            ?: uiText("อัตโนมัติ (ทีละคำ)", "Auto (Word-by-Word)")
         OverlayMenuRow(
             icon = Icons.Rounded.Subtitles,
-            title = "Lyrics by $activeSrcLabel",
-            subtitle = "คลิกเพื่อเลือกค่ายเนื้อเพลงหลัก",
+            title = uiText("เนื้อเพลงจาก $activeSrcLabel", "Lyrics by $activeSrcLabel"),
+            subtitle = uiText("คลิกเพื่อเลือกค่ายเนื้อเพลงหลัก", "Click to choose primary lyrics source"),
             onLeftClick = {
                 session.closeOverlays()
                 session.showLyricsProviderDialog = true

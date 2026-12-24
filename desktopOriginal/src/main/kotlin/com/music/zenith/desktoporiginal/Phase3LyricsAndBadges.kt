@@ -106,11 +106,38 @@ val DEFAULT_WORD_SYNCED_ORDER: List<LyricsSource> = listOf(
     LyricsSource.GENIUS,
 ).distinct()
 
-enum class PronunciationProviderOption(val id: String, val label: String, val detail: String) {
-    AI_PHONETICS("ai_phonetics", "AI Phonetics", "Context-aware natural reading & syllable flow"),
-    GOOGLE_ROMANIZATION("google_romanization", "Romanization Engine", "Fast multilingual phonetic transliteration"),
-    MUSIXMATCH_TRANSLIT("musixmatch_translit", "Musixmatch Transliteration", "Curated syllable-spaced karaoke reading"),
+enum class PronunciationProviderOption(
+    val id: String,
+    val label: String,
+    val detail: String,
+    val labelTh: String,
+    val detailTh: String,
+) {
+    AI_PHONETICS(
+        "ai_phonetics",
+        "AI Phonetics (Local LLM)",
+        "Uses Local LLM (gemma4:e2b) for natural syllable reading & submits to Firebase review",
+        "Local LLM ล้วน (AI Phonetics)",
+        "บังคับใช้ Local LLM (gemma4:e2b) สร้างคำอ่านพยางค์ภาษาอังกฤษ และส่งขึ้น Firebase รออนุมัติ",
+    ),
+    GOOGLE_ROMANIZATION(
+        "google_romanization",
+        "Firebase Approved -> Romanization Engine",
+        "Uses Admin-approved Firebase pronunciation if available, else fast CPU Romanization (no LLM)",
+        "คลัง Firebase (Approved) -> ถอดเสียงเร็ว CPU",
+        "ดึงคำอ่านจาก Firebase ที่แอดมินอนุมัติแล้วก่อน หากยังไม่มีจะใช้ตัวถอดเสียงบน CPU ทันที (ไม่ใช้ LLM)",
+    ),
+    MUSIXMATCH_TRANSLIT(
+        "musixmatch_translit",
+        "Musixmatch Transliteration",
+        "Curated syllable-spaced karaoke reading",
+        "คำอ่าน Musixmatch (คาราโอเกะ)",
+        "ดึงคำอ่านที่แบ่งพยางค์ไว้แล้วจากคลัง Musixmatch (เฉพาะเพลงที่มีข้อมูล)",
+    ),
     ;
+
+    @Composable fun localizedLabel(): String = uiText(labelTh, label)
+    @Composable fun localizedDetail(): String = uiText(detailTh, detail)
 
     companion object {
         fun fromId(id: String?): PronunciationProviderOption =
@@ -118,11 +145,38 @@ enum class PronunciationProviderOption(val id: String, val label: String, val de
     }
 }
 
-enum class TranslationProviderOption(val id: String, val label: String, val detail: String) {
-    AI_CONTEXT("ai_context", "Auto (Gemma 4 E2B -> Google Translate)", "Checks GPU VRAM (>3.5GB) / RAM (>16GB) + Ollama: gemma4:e2b (full song + slang), else Google Translate"),
-    CURATED_MUSIXMATCH("curated_musixmatch", "Musixmatch / Curated Lyrics Translation", "Checks curated lyric translations first, built-in fallback"),
-    GOOGLE_TRANSLATE("google_translate", "Google Translate (Any Language)", "Direct multi-language translation fallback"),
+enum class TranslationProviderOption(
+    val id: String,
+    val label: String,
+    val detail: String,
+    val labelTh: String,
+    val detailTh: String,
+) {
+    AI_CONTEXT(
+        "ai_context",
+        "Local LLM Only (Gemma 4 E2B)",
+        "Translates with Local LLM (gemma4:e2b) & uploads to Firebase pending admin approval",
+        "ใช้ Local LLM ล้วน (Gemma 4 E2B)",
+        "บังคับแปลด้วย Local LLM (gemma4:e2b) พร้อมส่งคำแปลขึ้น Firebase รอแอดมิน Approve",
+    ),
+    CURATED_MUSIXMATCH(
+        "curated_musixmatch",
+        "Firebase Approved -> Google Translate",
+        "Uses Admin-approved Firebase lyrics first (no LLM needed), else falls back to Google Translate",
+        "คลัง Firebase (Approved) -> Google Translate",
+        "ดึงคำแปลจาก Firebase ที่แอดมิน Approve แล้วมาใช้ทันทีโดยไม่ต้องใช้ LLM หากยังไม่มีจะสลับเป็น Google Translate",
+    ),
+    GOOGLE_TRANSLATE(
+        "google_translate",
+        "Google Translate (Internet Only)",
+        "Direct multi-language translation via Google Translate",
+        "Google Translate อย่างเดียว (อินเทอร์เน็ต)",
+        "แปลตรงผ่าน Google Translate ทางอินเทอร์เน็ตโดยไม่ใช้คลังหรือ AI ในเครื่อง",
+    ),
     ;
+
+    @Composable fun localizedLabel(): String = uiText(labelTh, label)
+    @Composable fun localizedDetail(): String = uiText(detailTh, detail)
 
     companion object {
         fun fromId(id: String?): TranslationProviderOption =
@@ -723,15 +777,15 @@ fun PronunciationProviderDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = Color(0xFFFA243C))
-                Text("Pronunciation Provider", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(uiText("ผู้ให้บริการคำอ่าน (Pronunciation)", "Pronunciation Provider"), color = Color.White, fontWeight = FontWeight.Bold)
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 PronunciationProviderOption.entries.forEach { opt ->
                     ProviderChoiceRow(
-                        title = opt.label,
-                        subtitle = opt.detail,
+                        title = opt.localizedLabel(),
+                        subtitle = opt.localizedDetail(),
                         badge = if (opt == PronunciationProviderOption.AI_PHONETICS) "SMART" else null,
                         selected = selected == opt,
                         onClick = { onSelect(opt) },
@@ -741,7 +795,7 @@ fun PronunciationProviderDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
-                Text("Done", color = Color.White)
+                Text(uiText("เสร็จสิ้น", "Done"), color = Color.White)
             }
         },
     )
@@ -771,9 +825,9 @@ fun TranslationProviderDialog(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.Translate, contentDescription = null, tint = Color(0xFFFA243C))
                 Column {
-                    Text("Translation Provider & Language", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(uiText("ผู้ให้บริการแปลภาษา & ภาษาปลายทาง", "Translation Provider & Language"), color = Color.White, fontWeight = FontWeight.Bold)
                     if (activeTranslatorLabel != null) {
-                        Text("Active Engine: $activeTranslatorLabel", color = Color(0xFF34D399), fontSize = 11.sp)
+                        Text("${uiText("ตัวแปลที่ใช้งานอยู่", "Active Engine")}: $activeTranslatorLabel", color = Color(0xFF34D399), fontSize = 11.sp)
                     }
                 }
             }
@@ -784,8 +838,8 @@ fun TranslationProviderDialog(
                     TranslationProviderOption.entries.forEach { opt ->
                         Spacer(Modifier.height(4.dp))
                         ProviderChoiceRow(
-                            title = opt.label,
-                            subtitle = opt.detail,
+                            title = opt.localizedLabel(),
+                            subtitle = opt.localizedDetail(),
                             badge = if (opt == TranslationProviderOption.AI_CONTEXT) "GEMMA4 / AUTO" else null,
                             selected = curOption == opt,
                             onClick = { curOption = opt },
@@ -794,7 +848,7 @@ fun TranslationProviderDialog(
                 }
                 item {
                     HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(vertical = 4.dp))
-                    Text("Target Language (เลือกได้ทุกภาษาทั่วโลก):", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(uiText("ภาษาปลายทาง (เลือกได้ทุกภาษาทั่วโลก):", "Target Language:"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 item {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -827,7 +881,14 @@ fun TranslationProviderDialog(
                 if (curOption == TranslationProviderOption.AI_CONTEXT) {
                     item {
                         HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(vertical = 4.dp))
-                        Text("Local Ollama `gemma4:e2b` runs automatically if HW meets specs (else Google Translate). Optional Cloud API Key:", color = Color(0xFFAEAEB2), fontSize = 10.5.sp)
+                        Text(
+                            uiText(
+                                "ระบบจะเรียก Ollama `gemma4:e2b` ในเครื่องอัตโนมัติ (หรือ Google Translate ถ้าเครื่องไม่รองรับ) · คีย์ Cloud API ด้านล่างใส่หรือไม่ใส่ก็ได้:",
+                                "Local Ollama `gemma4:e2b` runs automatically if HW meets specs (else Google Translate). Optional Cloud API Key:",
+                            ),
+                            color = Color(0xFFAEAEB2),
+                            fontSize = 10.5.sp,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             AiProvider.entries.forEach { p ->
                                 FilterChip(
@@ -840,7 +901,7 @@ fun TranslationProviderDialog(
                         OutlinedTextField(
                             value = curKey,
                             onValueChange = { curKey = it },
-                            placeholder = { Text("Paste ${curAi.label} API key (optional)...", fontSize = 12.sp) },
+                            placeholder = { Text(uiText("วางคีย์ ${curAi.label} API (ไม่บังคับ)...", "Paste ${curAi.label} API key (optional)..."), fontSize = 12.sp) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, color = Color.White),
@@ -854,12 +915,12 @@ fun TranslationProviderDialog(
                 onClick = { onSelect(curOption, curLang.ifBlank { "th" }, curAi, curKey) },
                 modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
             ) {
-                Text("Apply & Save", color = Color(0xFFFA243C), fontWeight = FontWeight.Bold)
+                Text(uiText("บันทึกและใช้งาน", "Apply & Save"), color = Color(0xFFFA243C), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
-                Text("Cancel", color = Color.White.copy(alpha = 0.7f))
+                Text(uiText("ยกเลิก", "Cancel"), color = Color.White.copy(alpha = 0.7f))
             }
         },
     )

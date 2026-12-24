@@ -1022,92 +1022,195 @@ namespace ZennithInstaller
                 new { Name = "dj-smart-mix-win-part2.zip", Target = siteDir, Start = 35.0, End = 68.0 },
                 new { Name = "dj-smart-mix-win-part3.zip", Target = engineDir, Start = 68.0, End = 96.0 }
             };
+            const int maxRetries = 20;
             try
             {
                 System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
                 for (int idx = 0; idx < parts.Length; idx++)
                 {
+                    if (_cancelRequested) return false;
                     var part = parts[idx];
-                    string url = baseUrl + "/" + part.Name;
-                    AppendInstallLog(T("กำลังเชื่อมต่อแพ็กเกจเร็วจาก GitHub: ", "Connecting to GitHub release pack: ") + part.Name);
-                    var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
-                    req.AllowAutoRedirect = true;
-                    req.Timeout = 20000;
-                    using (var resp = (System.Net.HttpWebResponse)req.GetResponse())
-                    using (var stream = resp.GetResponseStream())
+                    int pNum = idx + 1;
+                    string doneMarker = System.IO.Path.Combine(dlCacheDir, part.Name + ".done");
+                    if (File.Exists(doneMarker))
                     {
-                        long totalBytes = resp.ContentLength;
-                        string zipPath = System.IO.Path.Combine(dlCacheDir, part.Name);
-                        byte[] buf = new byte[262144];
-                        long downloaded = 0;
-                        var sw = Stopwatch.StartNew();
-                        double prevT = 0.0;
-                        long prevB = 0;
-                        double emaSpeed = 0.0;
-                        double dlSpan = (part.End - part.Start) * 0.80;
-                        using (var fs = File.Create(zipPath))
+                        AppendInstallLog(T("ข้ามส่วนที่ " + pNum + "/3 (แตกไฟล์ไว้แล้ว): ", "Skipping part " + pNum + "/3 (already extracted): ") + part.Name);
+                        continue;
+                    }
+
+                    string url = baseUrl + "/" + part.Name;
+                    string zipPath = System.IO.Path.Combine(dlCacheDir, part.Name);
+                    string partPath = zipPath + ".part";
+                    double dlSpan = (part.End - part.Start) * 0.80;
+
+                    if (!File.Exists(zipPath))
+                    {
+                        int attempt = 0;
+                        while (true)
                         {
-                            int read;
-                            while ((read = stream.Read(buf, 0, buf.Length)) > 0)
+                            if (_cancelRequested) return false;
+                            try
+                            {
+                                long existing = File.Exists(partPath) ? new FileInfo(partPath).Length : 0;
+                                if (existing > 0)
+                                    AppendInstallLog(T("กำลังโหลดต่อจากเดิม (", "Resuming download (") + (existing / 1048576L) + " MB): " + part.Name);
+                                else
+                                    AppendInstallLog(T("กำลังเชื่อมต่อแพ็กเกจเร็วจาก GitHub: ", "Connecting to GitHub release pack: ") + part.Name);
+
+                                var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
+                                req.AllowAutoRedirect = true;
+                                req.Timeout = 25000;
+                                req.ReadWriteTimeout = 45000;
+                                if (existing > 0) req.AddRange(existing);
+
+                                System.Net.HttpWebResponse resp;
+                                try
+                                {
+                                    resp = (System.Net.HttpWebResponse)req.GetResponse();
+                                }
+                                catch (System.Net.WebException wex)
+                                {
+                                    var errResp = wex.Response as System.Net.HttpWebResponse;
+                                    if (errResp != null && (int)errResp.StatusCode == 416)
+                                    {
+                                        string cr416 = errResp.Headers["Content-Range"] ?? "";
+                                        errResp.Close();
+                                        long expectedTotal = 0;
+                                        int slashIdx = cr416.LastIndexOf('/');
+                                        if (slashIdx >= 0) long.TryParse(cr416.Substring(slashIdx + 1), out expectedTotal);
+                                        if (expectedTotal > 0 && existing == expectedTotal)
+                                        {
+                                            if (File.Exists(zipPath)) File.Delete(zipPath);
+                                            File.Move(partPath, zipPath);
+                                            break;
+                                        }
+                                        try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
+                                        throw new Exception("HTTP 416 range mismatch, restarting part");
+                                    }
+                                    throw;
+                                }
+
+                                using (resp)
+                                using (var stream = resp.GetResponseStream())
+                                {
+                                    bool isPartial = (resp.StatusCode == System.Net.HttpStatusCode.PartialContent && existing > 0);
+                                    long totalBytes = 0;
+                                    string cr = resp.Headers["Content-Range"] ?? "";
+                                    int slash = cr.LastIndexOf('/');
+                                    if (isPartial && slash >= 0 && long.TryParse(cr.Substring(slash + 1), out totalBytes))
+                                    {
+                                        // totalBytes parsed from Content-Range
+                                    }
+                                    else
+                                    {
+                                        long clen = resp.ContentLength;
+                                        totalBytes = (isPartial && clen > 0) ? (existing + clen) : clen;
+                                    }
+
+                                    byte[] buf = new byte[262144];
+                                    long downloaded = isPartial ? existing : 0;
+                                    var sw = Stopwatch.StartNew();
+                                    double prevT = 0.0;
+                                    long prevB = downloaded;
+                                    double emaSpeed = 0.0;
+                                    var fmode = isPartial ? FileMode.Append : FileMode.Create;
+                                    using (var fs = new FileStream(partPath, fmode, FileAccess.Write, FileShare.None))
+                                    {
+                                        int read;
+                                        while ((read = stream.Read(buf, 0, buf.Length)) > 0)
+                                        {
+                                            if (_cancelRequested) return false;
+                                            fs.Write(buf, 0, read);
+                                            downloaded += read;
+                                            double nowT = sw.Elapsed.TotalSeconds;
+                                            double dt = nowT - prevT;
+                                            if (dt >= 0.35)
+                                            {
+                                                double inst = (downloaded - prevB) / dt;
+                                                emaSpeed = emaSpeed <= 0.1 ? inst : (emaSpeed * 0.65 + inst * 0.35);
+                                                prevB = downloaded;
+                                                prevT = nowT;
+                                                double ratio = totalBytes > 0 ? Math.Min(1.0, (double)downloaded / totalBytes) : 0.5;
+                                                double pct = part.Start + dlSpan * ratio;
+                                                double remB = totalBytes > 0 ? Math.Max(0.0, totalBytes - downloaded) : 0.0;
+                                                string etaStr = (totalBytes > 0 && emaSpeed > 1024.0) ? FormatEta(remB / emaSpeed) : T("กำลังคำนวณเวลา...", "Calculating ETA...");
+                                                string spdStr = FormatSpeed(emaSpeed);
+                                                string mbTxt = totalBytes > 0
+                                                    ? string.Format("{0:0} / {1:0} MB  ·  {2}  ·  {3}", downloaded / 1048576.0, totalBytes / 1048576.0, spdStr, etaStr)
+                                                    : string.Format("{0:0} MB  ·  {1}", downloaded / 1048576.0, spdStr);
+                                                Dispatcher.Invoke(() =>
+                                                {
+                                                    _progressBar.Value = pct;
+                                                    _progressText.Text = T("กำลังโหลด DJ Smart Mix (" + pNum + "/3)...", "Downloading DJ Smart Mix (" + pNum + "/3)...");
+                                                    _progressSubText.Text = mbTxt;
+                                                });
+                                            }
+                                        }
+                                    }
+                                    if (totalBytes > 0 && downloaded < totalBytes)
+                                        throw new Exception("Incomplete stream (" + downloaded + "/" + totalBytes + " bytes)");
+                                }
+                                if (File.Exists(zipPath)) File.Delete(zipPath);
+                                File.Move(partPath, zipPath);
+                                break;
+                            }
+                            catch (Exception dlEx)
                             {
                                 if (_cancelRequested) return false;
-                                fs.Write(buf, 0, read);
-                                downloaded += read;
-                                double nowT = sw.Elapsed.TotalSeconds;
-                                double dt = nowT - prevT;
-                                if (dt >= 0.35)
+                                attempt++;
+                                if (attempt > maxRetries)
+                                    throw new Exception("Download failed after " + maxRetries + " retries: " + dlEx.Message);
+                                int waitSec = Math.Min(15, 2 + attempt * 2);
+                                AppendInstallLog(T("เน็ตสะดุด (", "Network interrupted (") + dlEx.Message + T(") — รอเชื่อมต่อใหม่ใน ", ") — retrying in ") + waitSec + "s (" + attempt + "/" + maxRetries + ")");
+                                for (int rem = waitSec; rem > 0; rem--)
                                 {
-                                    double inst = (downloaded - prevB) / dt;
-                                    emaSpeed = emaSpeed <= 0.1 ? inst : (emaSpeed * 0.65 + inst * 0.35);
-                                    prevB = downloaded;
-                                    prevT = nowT;
-                                    double ratio = totalBytes > 0 ? Math.Min(1.0, (double)downloaded / totalBytes) : 0.5;
-                                    double pct = part.Start + dlSpan * ratio;
-                                    double remB = totalBytes > 0 ? Math.Max(0.0, totalBytes - downloaded) : 0.0;
-                                    string etaStr = (totalBytes > 0 && emaSpeed > 1024.0) ? FormatEta(remB / emaSpeed) : T("กำลังคำนวณเวลา...", "Calculating ETA...");
-                                    string spdStr = FormatSpeed(emaSpeed);
-                                    string mbTxt = totalBytes > 0
-                                        ? string.Format("{0:0} / {1:0} MB  ·  {2}  ·  {3}", downloaded / 1048576.0, totalBytes / 1048576.0, spdStr, etaStr)
-                                        : string.Format("{0:0} MB  ·  {1}", downloaded / 1048576.0, spdStr);
-                                    int pNum = idx + 1;
+                                    if (_cancelRequested) return false;
+                                    int remCopy = rem;
+                                    int attCopy = attempt;
                                     Dispatcher.Invoke(() =>
                                     {
-                                        _progressBar.Value = pct;
-                                        _progressText.Text = T("กำลังโหลด DJ Smart Mix (" + pNum + "/3)...", "Downloading DJ Smart Mix (" + pNum + "/3)...");
-                                        _progressSubText.Text = mbTxt;
+                                        _progressText.Text = T("เน็ตขาด — กำลังรอเชื่อมต่อใหม่ (" + pNum + "/3) ใน " + remCopy + " วิ...", "Connection lost — reconnecting (" + pNum + "/3) in " + remCopy + "s...");
+                                        _progressSubText.Text = T("จะโหลดต่อจากไฟล์เดิมให้อัตโนมัติ (ครั้งที่ " + attCopy + "/" + maxRetries + ")", "Auto-resuming from partial file (retry " + attCopy + "/" + maxRetries + ")");
                                     });
+                                    for (int step = 0; step < 5; step++)
+                                    {
+                                        if (_cancelRequested) return false;
+                                        System.Threading.Thread.Sleep(200);
+                                    }
                                 }
                             }
                         }
-                        int pDoneNum = idx + 1;
-                        Dispatcher.Invoke(() =>
-                        {
-                            _progressBar.Value = part.Start + dlSpan;
-                            _progressText.Text = T("กำลังแตกไฟล์ DJ Smart Mix (" + pDoneNum + "/3)...", "Extracting DJ Smart Mix (" + pDoneNum + "/3)...");
-                            _progressSubText.Text = T("โปรดรอสักครู่...", "Please wait...");
-                        });
-                        AppendInstallLog(T("กำลังแตกไฟล์: ", "Extracting: ") + part.Name);
-                        Directory.CreateDirectory(part.Target);
-                        using (var archive = ZipFile.OpenRead(zipPath))
-                        {
-                            foreach (var entry in archive.Entries)
-                            {
-                                if (_cancelRequested) return false;
-                                string destPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(part.Target, entry.FullName));
-                                if (string.IsNullOrEmpty(entry.Name))
-                                {
-                                    Directory.CreateDirectory(destPath);
-                                }
-                                else
-                                {
-                                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destPath));
-                                    entry.ExtractToFile(destPath, true);
-                                }
-                            }
-                        }
-                        try { File.Delete(zipPath); } catch { }
                     }
+
+                    Dispatcher.Invoke(() =>
+                    {
+                        _progressBar.Value = part.Start + dlSpan;
+                        _progressText.Text = T("กำลังแตกไฟล์ DJ Smart Mix (" + pNum + "/3)...", "Extracting DJ Smart Mix (" + pNum + "/3)...");
+                        _progressSubText.Text = T("โปรดรอสักครู่...", "Please wait...");
+                    });
+                    AppendInstallLog(T("กำลังแตกไฟล์: ", "Extracting: ") + part.Name);
+                    Directory.CreateDirectory(part.Target);
+                    using (var archive = ZipFile.OpenRead(zipPath))
+                    {
+                        foreach (var entry in archive.Entries)
+                        {
+                            if (_cancelRequested) return false;
+                            string destPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(part.Target, entry.FullName));
+                            if (string.IsNullOrEmpty(entry.Name))
+                            {
+                                Directory.CreateDirectory(destPath);
+                            }
+                            else
+                            {
+                                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destPath));
+                                entry.ExtractToFile(destPath, true);
+                            }
+                        }
+                    }
+                    File.WriteAllText(doneMarker, "ok");
+                    try { File.Delete(zipPath); } catch { }
                 }
+                try { Directory.Delete(dlCacheDir, true); } catch { }
                 return true;
             }
             catch (Exception ex)
@@ -1115,6 +1218,44 @@ namespace ZennithInstaller
                 AppendInstallLog(T("ยังไม่พบแพ็กเกจบน GitHub (" + ex.Message + ") — สลับไปโหลดผ่าน pip...", "GitHub pack unavailable (" + ex.Message + ") — falling back to pip..."));
                 return false;
             }
+        }
+
+        private static void DetectHardwareBackend(out bool hasNvidia, out string hardwareSummary)
+        {
+            hasNvidia = false;
+            var adapters = new System.Collections.Generic.List<string>();
+            try
+            {
+                string sysDir = Environment.GetFolderPath(Environment.SpecialFolder.System);
+                if (File.Exists(System.IO.Path.Combine(sysDir, "nvidia-smi.exe")))
+                    hasNvidia = true;
+                var psi = new ProcessStartInfo(
+                    "powershell.exe",
+                    "-NoProfile -Command \"Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }; Get-CimInstance Win32_PnPEntity -Filter \\\"Name LIKE '%NPU%' OR Name LIKE '%AI Boost%' OR Name LIKE '%Neural%'\\\" -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }\"")
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true
+                };
+                using (var p = Process.Start(psi))
+                {
+                    string outStr = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(5000);
+                    if (!string.IsNullOrEmpty(outStr))
+                    {
+                        foreach (string rawLine in outStr.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            string line = rawLine.Trim();
+                            if (line.Length == 0 || adapters.Contains(line)) continue;
+                            adapters.Add(line);
+                            if (line.IndexOf("nvidia", StringComparison.OrdinalIgnoreCase) >= 0)
+                                hasNvidia = true;
+                        }
+                    }
+                }
+            }
+            catch { }
+            hardwareSummary = adapters.Count > 0 ? string.Join(" / ", adapters) : "Standard Display Adapter";
         }
 
         private bool InstallDeluxeAiSync(string engineDir)
@@ -1125,7 +1266,7 @@ namespace ZennithInstaller
             string dlCacheDir = System.IO.Path.Combine(engineDir, "_dl_cache");
             try
             {
-                if (Directory.Exists(dlCacheDir)) Directory.Delete(dlCacheDir, true);
+                // Preserve existing .part / .done files in dlCacheDir so interrupted downloads resume
                 Directory.CreateDirectory(dlCacheDir);
 
                 // Check if PyTorch + Demucs are already installed in this Python environment
@@ -1173,37 +1314,79 @@ namespace ZennithInstaller
                 }
                 else
                 {
-                    bool fastOk = TryDownloadGitHubPack(engineDir, dlCacheDir);
-                    if (!fastOk)
+                    bool hasNvidia;
+                    string hwSummary;
+                    DetectHardwareBackend(out hasNvidia, out hwSummary);
+                    string backendDescTh = hasNvidia
+                        ? "NVIDIA CUDA (cu128) — ประมวลผล AI บนการ์ดจอแยก NVIDIA"
+                        : "DirectML — ประมวลผล AI บนการ์ดจอ AMD / Intel หรือ NPU";
+                    string backendDescEn = hasNvidia
+                        ? "NVIDIA CUDA (cu128) — AI acceleration on your NVIDIA GPU"
+                        : "DirectML — AI acceleration on your AMD / Intel GPU or NPU";
+                    AppendInstallLog(T("ตรวจพบฮาร์ดแวร์: ", "Detected hardware: ") + hwSummary + " -> " + (hasNvidia ? "CUDA (cu128)" : "DirectML"));
+                    Dispatcher.Invoke(() =>
                     {
-                        if (_cancelRequested) return false;
-                        // Fallback: PyTorch + torchaudio via pip (~2.9 GB, cu128 supports RTX 20/30/40/50 series)
-                        bool okTorch = RunPipWithLiveProgress(
+                        MessageBox.Show(
+                            T("ตรวจพบฮาร์ดแวร์ในเครื่อง:\n" + hwSummary + "\n\nระบบจะติดตั้งชุด AI: " + backendDescTh,
+                              "Detected hardware on this PC:\n" + hwSummary + "\n\nInstalling AI backend: " + backendDescEn),
+                            "Lyrisp Setup — Hardware Check",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Information);
+                    });
+                    if (hasNvidia)
+                    {
+                        bool fastOk = TryDownloadGitHubPack(engineDir, dlCacheDir);
+                        if (!fastOk)
+                        {
+                            if (_cancelRequested) return false;
+                            // Phase 1: Demucs v4 + CUE-DETR dependencies first (so PyPI cannot overwrite cu128 torch)
+                            string reqPath = System.IO.Path.Combine(engineDir, "requirements.txt");
+                            if (File.Exists(reqPath))
+                            {
+                                bool okReq = RunPipWithLiveProgress(
+                                    pyExe, engineDir,
+                                    "-m pip install --break-system-packages --no-warn-script-location -r \"" + reqPath + "\"",
+                                    dlCacheDir, 0.0, 22.0, 1000.0, 0L,
+                                    "กำลังโหลด DJ Smart Mix (Demucs v4 & CUE-DETR)", "Downloading DJ Smart Mix (Demucs v4 & CUE-DETR)");
+                                if (!okReq || _cancelRequested) return false;
+                            }
+
+                            // Phase 2: PyTorch + torchaudio cu128 (--force-reinstall --no-deps guarantees CUDA build wins)
+                            bool okTorch = RunPipWithLiveProgress(
+                                pyExe, engineDir,
+                                "-m pip install --break-system-packages --no-warn-script-location --force-reinstall --no-deps torch torchaudio --index-url https://download.pytorch.org/whl/cu128",
+                                dlCacheDir, 22.0, 91.0, 3800.0, 0L,
+                                "กำลังโหลด DJ Smart Mix (PyTorch CUDA)", "Downloading DJ Smart Mix (PyTorch CUDA)");
+                            if (!okTorch || _cancelRequested) return false;
+                        }
+                        else
+                        {
+                            // Fast pack already contains models + site-packages!
+                            Dispatcher.Invoke(() => { _progressBar.Value = 98.0; });
+                            return true;
+                        }
+                    }
+                    else
+                    {
+                        AppendInstallLog(T("ไม่พบการ์ดจอ NVIDIA — กำลังติดตั้ง DirectML สำหรับ AMD/Intel GPU & NPU...", "No NVIDIA GPU detected — installing DirectML for AMD/Intel GPU & NPU..."));
+                        bool okDml = RunPipWithLiveProgress(
                             pyExe, engineDir,
-                            "-m pip install --break-system-packages --no-warn-script-location torch torchaudio --index-url https://download.pytorch.org/whl/cu128",
-                            dlCacheDir, 0.0, 76.0, 3800.0, 0L,
-                            "กำลังโหลด DJ Smart Mix (PyTorch)", "Downloading DJ Smart Mix (PyTorch)");
-                        if (!okTorch || _cancelRequested) return false;
+                            "-m pip install --break-system-packages --no-warn-script-location torch-directml",
+                            dlCacheDir, 0.0, 62.0, 1600.0, 0L,
+                            "กำลังโหลด DJ Smart Mix (DirectML GPU/NPU)", "Downloading DJ Smart Mix (DirectML GPU/NPU)");
+                        if (!okDml || _cancelRequested) return false;
 
-                        long afterTorchBytes = GetDirBytes(dlCacheDir);
-
-                        // Phase 2: Demucs v4 + CUE-DETR dependencies
+                        long afterDmlBytes = GetDirBytes(dlCacheDir);
                         string reqPath = System.IO.Path.Combine(engineDir, "requirements.txt");
                         if (File.Exists(reqPath))
                         {
                             bool okReq = RunPipWithLiveProgress(
                                 pyExe, engineDir,
                                 "-m pip install --break-system-packages --no-warn-script-location -r \"" + reqPath + "\"",
-                                dlCacheDir, 76.0, 91.0, 3800.0, afterTorchBytes,
+                                dlCacheDir, 62.0, 91.0, 2200.0, afterDmlBytes,
                                 "กำลังโหลด DJ Smart Mix (Demucs v4 & CUE-DETR)", "Downloading DJ Smart Mix (Demucs v4 & CUE-DETR)");
                             if (!okReq || _cancelRequested) return false;
                         }
-                    }
-                    else
-                    {
-                        // Fast pack already contains models + site-packages!
-                        Dispatcher.Invoke(() => { _progressBar.Value = 98.0; });
-                        return true;
                     }
                 }
 
@@ -1465,6 +1648,48 @@ namespace ZennithInstaller
             bool isThai = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("th", StringComparison.OrdinalIgnoreCase);
             bool deleteAll = false;
             bool confirmed = false;
+
+            bool isRunning = false;
+            try
+            {
+                if (Process.GetProcessesByName("Lyrisp").Length > 0)
+                {
+                    isRunning = true;
+                }
+                else
+                {
+                    foreach (var pName in new[] { "pythonw", "python" })
+                    {
+                        foreach (var p in Process.GetProcessesByName(pName))
+                        {
+                            try
+                            {
+                                string path = p.MainModule != null ? p.MainModule.FileName : "";
+                                if (!string.IsNullOrEmpty(path) && path.StartsWith(fullTarget + "\\", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    isRunning = true;
+                                    break;
+                                }
+                            }
+                            catch { }
+                        }
+                        if (isRunning) break;
+                    }
+                }
+            }
+            catch { }
+
+            if (isRunning)
+            {
+                MessageBox.Show(
+                    isThai
+                        ? "แอป Lyrisp กำลังเปิดใช้งานอยู่\nกรุณากดปิดโปรแกรม Lyrisp ให้เรียบร้อยก่อนทำการถอนการติดตั้งครับ"
+                        : "Lyrisp is currently running.\nPlease close Lyrisp completely before uninstalling.",
+                    "Lyrisp Uninstall",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
 
             var dlg = new Window
             {

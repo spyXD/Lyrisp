@@ -466,7 +466,7 @@ private fun ZenithOriginalApp(
                         json.encodeToString(
                             SettingsPayload.serializer(),
                             SettingsPayload(
-                                automix_enabled = automix,
+                                automix_enabled = automix?.let { it && !session.karaokeMode && session.vocalVolume >= 0.98f },
                                 automix_mode = automixMode,
                                 automix_duration_sec = automixDurationSec,
                                 vocal_volume = vocal?.toDouble(),
@@ -486,6 +486,13 @@ private fun ZenithOriginalApp(
                     )
                 }
             }
+        }
+    }
+
+    val effectiveAutomix = session.automixEnabled && !session.karaokeMode && session.vocalVolume >= 0.98f
+    LaunchedEffect(effectiveAutomix, session.engineConnected) {
+        if (session.engineConnected) {
+            pushSettings(automix = effectiveAutomix)
         }
     }
 
@@ -632,7 +639,17 @@ private fun ZenithOriginalApp(
                 session.editionName = obj["edition"]?.jsonPrimitive?.contentOrNull ?: "deluxe"
                 session.proInstalled = obj["deluxe_installed"]?.jsonPrimitive?.booleanOrNull
                     ?: obj["pro_installed"]?.jsonPrimitive?.booleanOrNull ?: true
-                obj["smart_dj_enabled"]?.jsonPrimitive?.booleanOrNull?.let { session.smartDjEnabled = it }
+                val srvSmartDj = obj["smart_dj_enabled"]?.jsonPrimitive?.booleanOrNull
+                if (srvSmartDj != null) {
+                    session.smartDjEnabled = srvSmartDj
+                } else if (session.proInstalled) {
+                    session.smartDjEnabled = true
+                }
+                if (session.proInstalled && !session.editionName.equals("deluxe", ignoreCase = true) && session.pcSettings.smartDjEnabled) {
+                    session.editionName = "deluxe"
+                    session.smartDjEnabled = true
+                    pushSettings(smartDj = true)
+                }
                 obj["spatial_effective_layout"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
                     session.spatialEffectiveLayout = it
                 }
@@ -1003,11 +1020,9 @@ private fun ZenithOriginalApp(
     ) {
         val song = session.currentItem?.song ?: return@LaunchedEffect
         if (!session.showPronunciation || session.lyrics.isEmpty()) return@LaunchedEffect
-        val pKey = "${song.videoId}|${session.lyricsSource?.name}|${session.lyricsPrefs.pronunciationProvider.id}|${session.pcSettings.enableLocalLlm}|${session.lyrics.size}"
+        val pKey = "${song.videoId}|${session.lyricsSource?.name}|${session.lyricsPrefs.pronunciationProvider.id}|${session.lyrics.size}"
         if (session.romanizedKey == pKey && session.romanizedLines.isNotEmpty()) return@LaunchedEffect
-        val llmPron = if (session.pcSettings.enableLocalLlm &&
-            session.lyricsPrefs.pronunciationProvider != PronunciationProviderOption.MUSIXMATCH_TRANSLIT
-        ) {
+        val llmPron = if (session.lyricsPrefs.pronunciationProvider == PronunciationProviderOption.AI_PHONETICS) {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val payload = TranslateLyricsPayload(
@@ -1075,8 +1090,8 @@ private fun ZenithOriginalApp(
         val tKey = "${song.videoId}|${session.lyricsSource?.name}|${session.lyricsPrefs.translationProvider.id}|$targetLang|${session.pcSettings.enableLocalLlm}|${session.pcSettings.localLlmEndpoint}|${session.pcSettings.localLlmModel}|${session.lyricsPrefs.aiProvider.id}|${session.lyricsPrefs.aiApiKey.hashCode()}|${session.lyrics.size}"
         if (session.translatedKey == tKey && session.translatedLines.isNotEmpty()) return@LaunchedEffect
 
-        // Prefer backend router: SQLite -> Cloud HITL -> Gemini Flash-Lite -> Ollama -> Google Translate
-        val backendResult = if (session.lyricsPrefs.translationProvider != TranslationProviderOption.CURATED_MUSIXMATCH) {
+        // Prefer backend router: SQLite -> Firebase Approved DB -> (if Option 1) Local LLM -> Google Translate
+        val backendResult = run {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val geminiKey = if (session.lyricsPrefs.aiProvider == AiProvider.GEMINI) {
@@ -1088,9 +1103,8 @@ private fun ZenithOriginalApp(
                         target_lang_name = targetLangName,
                         song_title = song.title,
                         song_artist = song.artist,
-                        force_google = (session.lyricsPrefs.translationProvider == TranslationProviderOption.GOOGLE_TRANSLATE) ||
-                            (!session.pcSettings.enableLocalLlm && geminiKey == null),
-                        enable_local_llm = session.pcSettings.enableLocalLlm,
+                        force_google = (session.lyricsPrefs.translationProvider == TranslationProviderOption.GOOGLE_TRANSLATE),
+                        enable_local_llm = (session.lyricsPrefs.translationProvider == TranslationProviderOption.AI_CONTEXT),
                         llm_endpoint = session.pcSettings.localLlmEndpoint,
                         llm_model = session.pcSettings.localLlmModel,
                         video_id = song.videoId,
@@ -1121,7 +1135,7 @@ private fun ZenithOriginalApp(
                     Triple(provider, mapped, pronMapped)
                 }.getOrNull()
             }
-        } else null
+        }
 
         if (backendResult != null && backendResult.second.isNotEmpty()) {
             session.activeTranslatorLabel = backendResult.first
@@ -1307,6 +1321,7 @@ private fun ZenithOriginalApp(
                     candidateEnergy = q.energy,
                     seedValence = cur.valence,
                     candidateValence = q.valence,
+                    diverseArtistMode = (session.playlistStyleMode == "vibe_spread"),
                 )
             }
             for (i in ranked.indices) {
@@ -1513,6 +1528,9 @@ private fun ZenithOriginalApp(
     }
 
     fun enqueueAndPlay(song: Song, playNow: Boolean) {
+        if (playNow) {
+            session.playlistStyleMode = if (kotlin.random.Random.nextBoolean()) "vibe_spread" else "classic_related"
+        }
         val item = QueueItem("${song.videoId}_${UUID.randomUUID().toString().take(6)}", song)
         session.queue.add(item)
         if (playNow || session.currentIndex < 0) {
@@ -1829,6 +1847,7 @@ private fun ZenithOriginalApp(
                 stepBEnabled = session.pcSettings.smartShuffleStepB,
                 seedEnergy = cur.energy,
                 seedValence = cur.valence,
+                diverseArtistMode = (session.playlistStyleMode == "vibe_spread"),
             )
             val needed = (targetQueueSize - session.queue.size).coerceAtLeast(0)
             ranked.take(needed).forEach { s ->
@@ -1836,14 +1855,18 @@ private fun ZenithOriginalApp(
             }
         }
 
-        // 1+3 Preload Window: active track + next 3 upcoming tracks
+        // 1+1 Preload Window with 25s post-mix cooldown: wait until mix finishes + 25s steady playback before preparing next track
         val windowStart = session.currentIndex.coerceAtLeast(0)
-        val window = (windowStart until (windowStart + 4).coerceAtMost(session.queue.size))
+        val window = (windowStart until (windowStart + 2).coerceAtMost(session.queue.size))
             .mapNotNull { session.queue.getOrNull(it) }
         val next = ((windowStart + 1) until session.queue.size)
             .firstOrNull { session.queue[it].error == null }
             ?.let { session.queue[it] }
         if (next != null) {
+            while (session.isMixing) {
+                delay(500L)
+            }
+            delay(if (windowStart > 0) 25_000L else 5_000L)
             prepareTrack(next)
             if (session.pendingPlayIdx == null && !session.isMixing) {
                 withContext(Dispatchers.IO) {
@@ -1856,8 +1879,6 @@ private fun ZenithOriginalApp(
                 }
             }
         }
-        window.getOrNull(2)?.let { prepareTrack(it) }
-        window.getOrNull(3)?.let { prepareTrack(it) }
 
         if (session.engineConnected && window.isNotEmpty()) {
             withContext(Dispatchers.IO) {
@@ -2843,7 +2864,7 @@ private fun ZenithOriginalApp(
             if (session.engineConnected && !editionNoticeChecked) {
                 editionNoticeChecked = true
                 val hasMixModels = session.isDeluxeEdition || session.proInstalled
-                if ((isFirstLaunchEver && !hasMixModels) || isNewVersionLaunch) {
+                if (isFirstLaunchEver || isNewVersionLaunch) {
                     session.showEditionNotice = true
                 }
             }
@@ -2866,11 +2887,74 @@ private fun ZenithOriginalApp(
                     }
                 },
                 onDismiss = {
+                    val wasFeatureNotice = session.showEditionNotice
                     session.showEditionNotice = false
                     session.availableUpdate = null
                     runCatching {
                         noticeMarkerFile.parentFile?.mkdirs()
                         noticeMarkerFile.writeText(APP_VERSION, Charsets.UTF_8)
+                    }
+                    if (wasFeatureNotice && !session.pcSettings.enableLocalLlm) {
+                        scope.launch(Dispatchers.IO) {
+                            val hasOllama = runCatching {
+                                val resp = http.post("$ENGINE_URL/test_llm") {
+                                    contentType(ContentType.Application.Json)
+                                    setBody("""{"endpoint":"http://127.0.0.1:11434","model":"${session.pcSettings.localLlmModel}"}""")
+                                }.bodyAsText()
+                                resp.contains("\"ok\":true") || resp.contains("\"ok\": true")
+                            }.getOrDefault(false)
+                            if (hasOllama || session.llmConsentInstalled == true) {
+                                withContext(Dispatchers.Main) {
+                                    session.showLlmTestNotice = true
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
+        if (session.showLlmTestNotice) {
+            AlertDialog(
+                onDismissRequest = { session.showLlmTestNotice = false },
+                containerColor = Color(0xF21C1C22),
+                title = {
+                    Text(
+                        uiText("ตรวจพบ Local LLM ในเครื่อง", "Local LLM Detected"),
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                text = {
+                    Text(
+                        uiText(
+                            "พบ Ollama / โมเดล LLM ในเครื่องของคุณแล้ว กรุณาเข้าไปกดปุ่ม \"เชื่อมต่อ / ทดสอบ API\" ในหน้าตั้งค่า (เพียงครั้งแรก) เพื่อให้แอปรู้จักและเริ่มใช้โมเดลนี้ในการแปลและสร้างคำอ่านครับ",
+                            "Ollama / Local LLM is installed on this PC. Please click \"Connect / Test API\" in Settings once so the app binds this model for translation and pronunciation.",
+                        ),
+                        color = Color(0xFFD8D8E4),
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            session.showLlmTestNotice = false
+                            session.settingsScrollTarget = "llm"
+                            session.showSettingsDialog = true
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AppleRed),
+                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                    ) {
+                        Text(uiText("ไปที่ตั้งค่า", "Open Settings"), color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { session.showLlmTestNotice = false },
+                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                    ) {
+                        Text(uiText("ไว้ทีหลัง", "Later"), color = Color.White.copy(alpha = 0.7f))
                     }
                 },
             )

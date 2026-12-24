@@ -39,6 +39,10 @@ if (_MODELS_DIR / "huggingface").exists():
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+# Cap CPU math-library threads so AI/DSP work cannot starve the real-time audio callback thread
+_CPU_THREAD_CAP = str(max(2, min(4, (os.cpu_count() or 4) // 3)))
+for _thr_var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
+    os.environ.setdefault(_thr_var, _CPU_THREAD_CAP)
 _deno_bin = str(Path.home() / ".deno" / "bin")
 if _deno_bin not in os.environ.get("PATH", ""):
     os.environ["PATH"] = f"{_deno_bin}:{os.environ.get('PATH', '')}"
@@ -54,16 +58,26 @@ import numpy as np
 import sounddevice as sd
 try:
     import torch  # type: ignore
+    try:
+        torch.set_num_threads(int(_CPU_THREAD_CAP))
+        torch.set_num_interop_threads(1)
+    except Exception:
+        pass
 except ImportError:
     torch = None  # Standard (Lite) edition without PyTorch
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
-from scipy.signal import sosfilt, sosfilt_zi
+from scipy.signal import lfilter, sosfilt, sosfilt_zi
 
 SAMPLE_RATE = 44100
-BLOCK_SIZE = 1024
+BLOCK_SIZE = 2048
+try:
+    # Yield GIL every 2ms (instead of 5ms) so background work cannot starve the real-time audio callback
+    sys.setswitchinterval(0.002)
+except Exception:
+    pass
 ENGINE_SCRIPT_VERSION = "0.1-patch1"
 GEMINI_FLASH_LITE_MODELS = (
     "gemini-3.5-flash-lite",
@@ -160,24 +174,12 @@ def log(msg: str) -> None:
 
 
 def _trim_process_memory() -> None:
-    gc.collect()
+    # Free unused CUDA allocator blocks without forcing Windows SetProcessWorkingSetSize(-1, -1),
+    # which pages out live audio RAM buffers and causes WASAPI output underflows.
     if torch is not None:
         try:
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
-        except Exception:
-            pass
-    if sys.platform == "win32":
-        try:
-            import ctypes
-            k32 = ctypes.windll.kernel32
-            k32.GetCurrentProcess.restype = ctypes.c_void_p
-            k32.SetProcessWorkingSetSize.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t]
-            k32.SetProcessWorkingSetSize(
-                k32.GetCurrentProcess(),
-                ctypes.c_size_t(-1).value,
-                ctypes.c_size_t(-1).value,
-            )
         except Exception:
             pass
 
@@ -425,47 +427,132 @@ def _estimate_npu_tops(name: str = "") -> float:
     return 0.0
 
 
+_gpu_ai_lock = threading.Lock()
+DIAG_LOG_PATH = Path.home() / ".lyrisp" / "lyrisp_diagnostics.jsonl"
+_diag_lock = threading.Lock()
+
+
+def _diag_record(kind: str, **fields) -> None:
+    """Append a structured diagnostic event (CPU spike, audio glitch, LLM/mix timing) to ~/.lyrisp/lyrisp_diagnostics.jsonl."""
+    import json as pyjson
+    try:
+        DIAG_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        if DIAG_LOG_PATH.exists() and DIAG_LOG_PATH.stat().st_size > 2 * 1024 * 1024:
+            bak = DIAG_LOG_PATH.with_suffix(".jsonl.old")
+            try:
+                DIAG_LOG_PATH.replace(bak)
+            except Exception:
+                pass
+        rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind}
+        rec.update(fields)
+        line = pyjson.dumps(rec, ensure_ascii=False) + "\n"
+        with _diag_lock:
+            with open(DIAG_LOG_PATH, "a", encoding="utf-8") as fh:
+                fh.write(line)
+    except Exception:
+        pass
+
+
+def _has_non_latin_script(text: str) -> bool:
+    """True when text contains non-Latin script (Korean/Japanese/Chinese/Thai/etc.), not pure English."""
+    return any(ord(ch) > 0x024F and not ch.isspace() for ch in (text or ""))
+
+
+def _line_needs_translation(text: str, target_lang: str) -> bool:
+    """Skip translating lines already written purely in the user's target language."""
+    s = (text or "").strip()
+    if not s:
+        return False
+    lang = (target_lang or "th").split("-")[0].lower()
+    if lang == "th":
+        # Needs translation only if it contains non-Thai letters (English, Korean, Japanese, etc.)
+        return any(ch.isalpha() and not ("\u0e00" <= ch <= "\u0e7f") for ch in s)
+    if lang == "en":
+        return _has_non_latin_script(s)
+    if lang == "ko":
+        return any(ch.isalpha() and not ("\uac00" <= ch <= "\ud7af" or "\u1100" <= ch <= "\u11ff" or "\u3130" <= ch <= "\u318f") for ch in s)
+    if lang == "ja":
+        return any(ch.isalpha() and not ("\u3040" <= ch <= "\u30ff" or "\u4e00" <= ch <= "\u9fff") for ch in s)
+    return True
+
+
+def _line_needs_pronunciation(text: str, target_lang: str) -> bool:
+    """Only generate English phonetics for foreign non-Latin scripts (not English and not the user's own target script)."""
+    s = (text or "").strip()
+    if not s:
+        return False
+    lang = (target_lang or "th").split("-")[0].lower()
+    for ch in s:
+        if not ch.isalpha():
+            continue
+        if ord(ch) <= 0x024F:
+            continue
+        if lang == "th" and "\u0e00" <= ch <= "\u0e7f":
+            continue
+        if lang == "ko" and ("\uac00" <= ch <= "\ud7af" or "\u1100" <= ch <= "\u11ff" or "\u3130" <= ch <= "\u318f"):
+            continue
+        if lang == "ja" and ("\u3040" <= ch <= "\u30ff" or "\u4e00" <= ch <= "\u9fff"):
+            continue
+        return True
+    return False
+
+
 def detect_best_device():
     """
     Hardware priority for AI Stem Separation & CUE-DETR:
-    1. NPU (if runnable NPU backend & >= 40 TOPS INT8 / >= 10 TFLOPS FP16)
-    2. GPU: CUDA (NVIDIA dGPU) -> MPS (Apple Silicon) -> DirectML (iGPU/eGPU)
-    3. CPU fallback
+    1. NPU (if runnable NPU backend & >= 40 TOPS INT8)
+    2. Discrete GPU: CUDA (NVIDIA) -> DirectML dGPU (AMD Radeon / Intel Arc discrete) -> Apple MPS (Metal)
+    3. Integrated GPU: DirectML iGPU (Intel Arc / Iris Xe / UHD / AMD iGPU)
+    4. CPU fallback (last resort)
     """
     if torch is None:
         return "cpu", "Standard DSP (CPU)"
 
-    # 1. NPU first (only if runnable via DirectML NPU adapter & >= 40 TOPS INT8)
+    dml_mod = None
+    dml_adapters = []
     try:
         import torch_directml  # type: ignore
 
+        dml_mod = torch_directml
         cnt = torch_directml.device_count() if hasattr(torch_directml, "device_count") else 1
         for idx in range(max(1, cnt)):
-            dml_name = str(torch_directml.device_name(idx)) if hasattr(torch_directml, "device_name") else ""
-            low_name = dml_name.lower()
+            dml_name = str(torch_directml.device_name(idx)) if hasattr(torch_directml, "device_name") else f"DirectML #{idx}"
+            dml_adapters.append((idx, dml_name, dml_name.lower()))
+    except Exception:
+        pass
+
+    # 1. NPU first (only if runnable via DirectML NPU adapter & >= 40 TOPS INT8)
+    if dml_mod is not None:
+        for idx, dml_name, low_name in dml_adapters:
             if any(k in low_name for k in ("npu", "neural", "ai boost", "xdna", "hexagon")):
                 tops = _estimate_npu_tops(dml_name)
                 if tops >= 40.0:
-                    return torch_directml.device(idx), f"NPU ({dml_name} · {int(tops)} TOPS)"
-    except Exception:
-        pass
+                    return dml_mod.device(idx), f"NPU ({dml_name} · {int(tops)} TOPS)"
 
-    # 2. GPU: CUDA -> MPS -> DirectML (iGPU/eGPU)
+    # 2. Discrete GPU: NVIDIA CUDA -> AMD Radeon / Intel Arc dGPU (DirectML) -> Apple MPS (Metal)
     if torch.cuda.is_available():
         name = torch.cuda.get_device_name(0)
         return "cuda", f"CUDA ({name})"
+
+    if dml_mod is not None:
+        for idx, dml_name, low_name in dml_adapters:
+            if any(k in low_name for k in ("npu", "neural", "ai boost", "xdna", "hexagon", "microsoft basic")):
+                continue
+            is_igpu = any(k in low_name for k in ("uhd", "iris", "hd graphics", "vega", "radeon(tm) graphics", "integrated"))
+            if not is_igpu and any(k in low_name for k in ("radeon rx", "radeon pro", "geforce", "rtx", "gtx", "quadro", "arc a", "arc b")):
+                return dml_mod.device(idx), f"dGPU DirectML ({dml_name})"
+
     if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-        return "mps", "MPS (Apple Silicon)"
-    try:
-        import torch_directml  # type: ignore
+        return "mps", "MPS / Metal (Apple Silicon)"
 
-        dml = torch_directml.device()
-        dml_name = torch_directml.device_name(0) if hasattr(torch_directml, "device_name") else "iGPU/eGPU"
-        return dml, f"DirectML ({dml_name})"
-    except Exception:
-        pass
+    # 3. Integrated GPU (Intel Arc iGPU / Iris Xe / UHD / AMD iGPU via DirectML)
+    if dml_mod is not None:
+        for idx, dml_name, low_name in dml_adapters:
+            if any(k in low_name for k in ("npu", "neural", "ai boost", "xdna", "hexagon", "microsoft basic")):
+                continue
+            return dml_mod.device(idx), f"iGPU DirectML ({dml_name})"
 
-    # 3. CPU fallback (with OpenVINO NPU diagnostic if present)
+    # 4. CPU fallback (last resort)
     try:
         import openvino as ov  # type: ignore
 
@@ -595,11 +682,18 @@ class CueDetrDetector:
         self._processor = None
         self._model = None
         self.available = False
+        self._unavailable = False
 
     def _ensure_loaded(self):
         with self._lock:
+            if self._unavailable:
+                raise RuntimeError("CUE-DETR unavailable")
             if self._model is None:
-                from transformers import DetrForObjectDetection, DetrImageProcessor
+                try:
+                    from transformers import DetrForObjectDetection, DetrImageProcessor
+                except Exception as imp_exc:
+                    self._unavailable = True
+                    raise RuntimeError(str(imp_exc)) from imp_exc
 
                 log(f"loading CUE-DETR ({self.MODEL_ID}) on {self.device}...")
                 proc = DetrImageProcessor.from_pretrained(self.PROCESSOR_ID, revision=self.PROCESSOR_REV)
@@ -623,6 +717,8 @@ class CueDetrDetector:
         _trim_process_memory()
 
     def detect_cues(self, mix: np.ndarray, sensitivity: float = 0.58, radius: int = 16) -> list[float]:
+        if self._unavailable:
+            return []
         y = np.ascontiguousarray(mix[::2].mean(axis=1), dtype=np.float32)  # 22050 Hz mono
         if len(y) < 22050 * 15:
             return []
@@ -1186,6 +1282,7 @@ class Player:
                     blocksize=BLOCK_SIZE,
                     dtype="float32",
                     device=device_id,
+                    latency="high",
                     callback=self._callback,
                 )
                 s.start()
@@ -1425,24 +1522,13 @@ class Player:
                 log(f"4 STEMS (Default DJ DSP) in {time.time() - t0:.2f}s: {t.title}")
             except Exception as exc:
                 log(f"DSP separation failed for {t.title}: {exc}")
-            self._refine_cues_with_stems(t)
-        if use_smart_dj:
-            with self.lock:
-                pending_sep = any(
-                    x is not t and x.playable and x.sep_submitted and not x.stems_ready and not x.evicted and x.error is None
-                    for x in self.tracks.values()
-                )
-            if not pending_sep:
-                self.sep.unload()
-            else:
-                _trim_process_memory()
-        else:
-            _trim_process_memory()
+            self._refine_cues_with_stems(t, retrack_beats=False)
             return
 
         try:
             t0 = time.time()
-            stems = self.sep.separate(t.mix)
+            with _gpu_ai_lock:
+                stems = self.sep.separate(t.mix)
             with self.lock:
                 if t.evicted:
                     return
@@ -1452,18 +1538,20 @@ class Player:
         except Exception as exc:
             log(f"separation failed for {t.title}: {exc}")
 
-        # Run CUE-DETR phrase boundary detection on the same GPU worker queue
-        if not t.evicted:
+        # Run CUE-DETR phrase boundary detection on the same GPU worker queue (skip if unavailable)
+        if not t.evicted and not self.cue_detr._unavailable:
             try:
                 t1 = time.time()
-                cues = self.cue_detr.detect_cues(t.mix)
+                with _gpu_ai_lock:
+                    cues = self.cue_detr.detect_cues(t.mix)
                 with self.lock:
                     t.cues_sec = cues
-                log(f"CUE-DETR found {len(cues)} phrase cues in {time.time() - t1:.1f}s: {cues}")
+                if cues:
+                    log(f"CUE-DETR found {len(cues)} phrase cues in {time.time() - t1:.1f}s: {cues}")
             except Exception as exc:
-                log(f"CUE-DETR failed for {t.title} (using stem fallback): {exc}")
+                log(f"CUE-DETR disabled (using stem fallback): {exc}")
 
-        self._refine_cues_with_stems(t)
+        self._refine_cues_with_stems(t, retrack_beats=True)
         if use_smart_dj:
             with self.lock:
                 pending_sep = any(
@@ -1477,7 +1565,7 @@ class Player:
         else:
             _trim_process_memory()
 
-    def _refine_cues_with_stems(self, t: Track) -> None:
+    def _refine_cues_with_stems(self, t: Track, retrack_beats: bool = True) -> None:
         """
         Combines CUE-DETR DJ phrase boundaries + Beat grid + Demucs 4-Stem vocal/body energy:
         1. If CUE-DETR found phrase boundaries in the intro (0..22s) / outro (dur-42s..dur-14s),
@@ -1507,7 +1595,7 @@ class Player:
                     v_peak = float(np.max(v_rms)) + 1e-6
                     b_peak = float(np.max(b_rms)) + 1e-6
                 # Re-track beat grid cleanly on isolated Demucs drums for kick-accurate phase lock
-                if float(np.max(np.abs(drums))) > 1e-3:
+                if retrack_beats and float(np.max(np.abs(drums))) > 1e-3:
                     d_bpm, d_beats = analyze_beats(drums)
                     if d_bpm > 45.0 and len(d_beats) >= 8:
                         bpm, beats = d_bpm, d_beats
@@ -1946,12 +2034,17 @@ class Player:
             hpf_strength = min(1.0, max(0.0, (t_mid - 0.32) / 0.40))
             alpha_lp = float(np.clip(0.015 + 0.095 * hpf_strength, 0.015, 0.12))
             st = self._mix_hpf_state
-            lp_out = np.empty_like(mix_a)
-            for idx_s in range(k):
-                st = st + alpha_lp * (mix_a[idx_s] - st)
-                lp_out[idx_s] = st
-            self._mix_hpf_state = st
-            mix_a = mix_a - lp_out * (0.85 * hpf_strength)
+            one_m_a = 1.0 - alpha_lp
+            zi = (one_m_a * st)[None, :].astype(np.float32, copy=False)
+            lp_out, _ = lfilter(
+                np.array([alpha_lp], dtype=np.float32),
+                np.array([1.0, -one_m_a], dtype=np.float32),
+                mix_a,
+                axis=0,
+                zi=zi,
+            )
+            self._mix_hpf_state = lp_out[-1].astype(np.float32, copy=True)
+            mix_a = mix_a - lp_out.astype(np.float32, copy=False) * (0.85 * hpf_strength)
 
         sb = b.stems if b.stems_ready else None
         if sb is not None and abs(cur_rate - 1.0) > 0.004 and k > 1:
@@ -1986,10 +2079,17 @@ class Player:
             open_frac = min(1.0, max(0.0, t_mid / 0.42))
             alpha_in = float(np.clip(0.06 + 0.75 * open_frac, 0.06, 0.85))
             st_in = self._mix_lpf_state
-            for idx_s in range(k):
-                st_in = st_in + alpha_in * (mix_b[idx_s] - st_in)
-                mix_b[idx_s] = st_in
-            self._mix_lpf_state = st_in
+            one_m_in = 1.0 - alpha_in
+            zi_in = (one_m_in * st_in)[None, :].astype(np.float32, copy=False)
+            mix_b_lp, _ = lfilter(
+                np.array([alpha_in], dtype=np.float32),
+                np.array([1.0, -one_m_in], dtype=np.float32),
+                mix_b,
+                axis=0,
+                zi=zi_in,
+            )
+            mix_b = mix_b_lp.astype(np.float32, copy=False)
+            self._mix_lpf_state = mix_b[-1].astype(np.float32, copy=True)
 
         self.pos_a += k
         self.mix_progress += k
@@ -2166,6 +2266,10 @@ class Player:
             outdata[:n, 7] = side_r * 0.58   # Side Right (7.1)
 
     def _callback(self, outdata, frames, time_info, status) -> None:
+        cb_t0 = time.perf_counter()
+        if status:
+            self._diag_glitches = getattr(self, "_diag_glitches", 0) + 1
+            self._diag_last_status = str(status)
         outdata.fill(0.0)
         with self.lock:
             sr = self.stream_samplerate
@@ -2195,6 +2299,74 @@ class Player:
                 np.interp(x_out, x_src, src[:, 1]),
             )).astype(np.float32, copy=False)
             self._write_out_channels(outdata, lr, frames)
+        cb_ms = (time.perf_counter() - cb_t0) * 1000.0
+        if cb_ms > getattr(self, "_diag_max_cb_ms", 0.0):
+            self._diag_max_cb_ms = round(cb_ms, 2)
+        if cb_ms > 25.0:
+            self._diag_glitches = getattr(self, "_diag_glitches", 0) + 1
+            self._diag_last_cb_ms = round(cb_ms, 1)
+
+
+def _start_diag_monitor() -> None:
+    def _mon():
+        prev_cpu = time.process_time()
+        prev_wall = time.monotonic()
+        prev_glitches = 0
+        while True:
+            time.sleep(2.5)
+            now_cpu = time.process_time()
+            now_wall = time.monotonic()
+            dt_w = max(0.1, now_wall - prev_wall)
+            cpu_pct = ((now_cpu - prev_cpu) / dt_w) * 100.0
+            prev_cpu, prev_wall = now_cpu, now_wall
+            p = globals().get("player")
+            glitches = getattr(p, "_diag_glitches", 0) if p is not None else 0
+            cur_title = ""
+            pending_sep = 0
+            if p is not None:
+                try:
+                    with p.lock:
+                        cur = p.deck_a
+                        cur_title = cur.title if cur else ""
+                        pending_sep = sum(
+                            1 for x in p.tracks.values()
+                            if x.playable and x.sep_submitted and not x.stems_ready and not x.evicted and x.error is None
+                        )
+                except Exception:
+                    pass
+            max_cb = getattr(p, "_diag_max_cb_ms", 0.0) if p is not None else 0.0
+            if p is not None:
+                p._diag_max_cb_ms = 0.0
+            if glitches > prev_glitches:
+                _diag_record(
+                    "audio_glitch",
+                    count=glitches - prev_glitches,
+                    status=getattr(p, "_diag_last_status", ""),
+                    cb_ms=getattr(p, "_diag_last_cb_ms", 0.0),
+                    max_cb_ms=max_cb,
+                    track=cur_title,
+                    pending_sep=pending_sep,
+                )
+                prev_glitches = glitches
+            if cpu_pct >= 55.0:
+                vram_mb = 0
+                try:
+                    if torch is not None and torch.cuda.is_available():
+                        vram_mb = int(torch.cuda.memory_allocated(0) / (1024 * 1024))
+                except Exception:
+                    pass
+                _diag_record(
+                    "cpu_spike",
+                    engine_cpu_pct=round(cpu_pct, 1),
+                    max_cb_ms=max_cb,
+                    vram_mb=vram_mb,
+                    track=cur_title,
+                    pending_sep=pending_sep,
+                )
+    threading.Thread(target=_mon, daemon=True, name="DiagMonitor").start()
+
+
+_start_diag_monitor()
 
 
 # --------------------------------------------------------------------------- #
@@ -3054,6 +3226,8 @@ def _validate_local_ollama_url(endpoint: str) -> str:
     host = (parsed.hostname or "").lower()
     if parsed.scheme not in ("http", "https") or host not in ("127.0.0.1", "localhost"):
         raise HTTPException(status_code=400, detail="Local LLM endpoint must point to 127.0.0.1 or localhost")
+    if parsed.port is None:
+        clean = f"{parsed.scheme}://{host}:11434"
     return clean
 
 
@@ -3277,6 +3451,28 @@ def _resolve_ollama_model(base_url: str, preferred_model: str = "gemma4:e2b") ->
     return True, models[0], models
 
 
+def _wait_for_mix_idle_before_llm(max_wait_sec: float = 15.0) -> None:
+    """Wait for active stem/mix GPU separation to finish 100% and free VRAM before firing Local LLM."""
+    try:
+        p = globals().get("player")
+        if p is None:
+            return
+        deadline = time.monotonic() + max_wait_sec
+        while time.monotonic() < deadline:
+            with p.lock:
+                busy = any(
+                    x.playable and x.sep_submitted and not x.stems_ready and not x.evicted and x.error is None
+                    for x in p.tracks.values()
+                )
+            if not busy:
+                break
+            time.sleep(0.25)
+        with _gpu_ai_lock:
+            p.sep.unload()
+    except Exception:
+        pass
+
+
 def _translate_via_ollama_gemma4(
     lines: list[TranslateLineReq],
     target_lang_name: str,
@@ -3289,6 +3485,7 @@ def _translate_via_ollama_gemma4(
 ) -> Optional[tuple[list[str], list[str]]]:
     """Whole-song context + ID-locked chunk translation via local Ollama LLM (keep_alive: 0 run-and-purge)."""
     import json as pyjson
+    _wait_for_mix_idle_before_llm()
     base_url = _validate_local_ollama_url(endpoint)
     loaded_model = False
     model_name = (preferred_model or "gemma4:e2b").strip()
@@ -3322,18 +3519,19 @@ def _translate_via_ollama_gemma4(
                 f"- Line <id> (\"<phrase>\"): <non-literal meaning> -> <natural {target_lang_name} sense>\n\n"
                 f"Full Lyrics:\n{full_ctx}"
             )
-            r1 = httpx.post(
-                f"{base_url}/api/chat",
-                json={
-                    "model": model_name,
-                    "stream": False,
-                    "keep_alive": "2m",
-                    "think": True,
-                    "options": {"num_ctx": 12288, "temperature": 0.15},
-                    "messages": [{"role": "user", "content": p1_prompt}],
-                },
-                timeout=75.0,
-            )
+            with _gpu_ai_lock:
+                r1 = httpx.post(
+                    f"{base_url}/api/chat",
+                    json={
+                        "model": model_name,
+                        "stream": False,
+                        "keep_alive": "2m",
+                        "think": False,
+                        "options": {"num_ctx": 4096, "temperature": 0.15},
+                        "messages": [{"role": "user", "content": p1_prompt}],
+                    },
+                    timeout=18.0,
+                )
             if r1.status_code == 200:
                 glossary = r1.json().get("message", {}).get("content", "").strip()[:3200]
         except Exception as g_exc:
@@ -3368,19 +3566,20 @@ def _translate_via_ollama_gemma4(
                 f"Return ONLY valid JSON: {{\"items\": [{{\"id\": <int>, \"slang\": \"<meaning or empty>\", \"pron\": \"<reading>\", \"tr\": \"<natural {target_lang_name}>\"}}]}}\n\n"
                 f"Lines:\n{batch_json}"
             )
-            resp = httpx.post(
-                f"{base_url}/api/chat",
-                json={
-                    "model": model_name,
-                    "stream": False,
-                    "keep_alive": 0 if is_last_chunk else "2m",
-                    "think": False,
-                    "format": "json",
-                    "options": {"num_ctx": 12288, "temperature": 0.2},
-                    "messages": [{"role": "user", "content": prompt}],
-                },
-                timeout=120.0,
-            )
+            with _gpu_ai_lock:
+                resp = httpx.post(
+                    f"{base_url}/api/chat",
+                    json={
+                        "model": model_name,
+                        "stream": False,
+                        "keep_alive": 0 if is_last_chunk else "2m",
+                        "think": False,
+                        "format": "json",
+                        "options": {"num_ctx": 4096, "temperature": 0.2},
+                        "messages": [{"role": "user", "content": prompt}],
+                    },
+                    timeout=45.0,
+                )
             if resp.status_code != 200:
                 continue
             parsed = _extract_json_payload(resp.json().get("message", {}).get("content", ""))
@@ -3400,9 +3599,9 @@ def _translate_via_ollama_gemma4(
                     cleaned = _clean_translated_line(val) if val is not None else ""
                     pr_val = obj.get("pron") or obj.get("reading") or ""
                     pr_clean = _clean_translated_line(pr_val) if pr_val is not None else ""
-                    if cleaned:
+                    if cleaned and 0 <= item_id < len(lines) and _line_needs_translation(lines[item_id].text, target_lang):
                         translated_map[item_id] = cleaned
-                    if pr_clean:
+                    if pr_clean and 0 <= item_id < len(lines) and _line_needs_pronunciation(lines[item_id].text, target_lang):
                         pron_map[item_id] = pr_clean
             elif isinstance(parsed, dict):
                 for idx in batch_ids:
@@ -3639,7 +3838,7 @@ def upgrade_to_pro():
             raise RuntimeError(f"pip failed (code {proc.returncode}): {last_err}")
 
     def _try_github_release_pack(engine_dir: Path, dl_cache: Path, py_exe: str) -> bool:
-        """Fast-path: downloads pre-built <2GB split zip packs from GitHub Releases and extracts directly."""
+        """Fast-path: downloads pre-built <2GB split zip packs from GitHub Releases with HTTP Range resume & auto-retry."""
         if sys.platform != "win32":
             return False
         import zipfile
@@ -3651,62 +3850,149 @@ def upgrade_to_pro():
             ("dj-smart-mix-win-part2.zip", site_dir, 0.36, 0.68),
             ("dj-smart-mix-win-part3.zip", engine_dir, 0.68, 0.96),
         ]
+        max_retries = 20
         try:
-            with httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0, read=120.0)) as cli:
+            with httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0, read=60.0)) as cli:
                 for idx, (fname, target_dir, p_start, p_end) in enumerate(parts, start=1):
+                    done_marker = dl_cache / f"{fname}.done"
+                    if done_marker.exists():
+                        _append_upgrade_log(f"Part {idx}/3 already extracted, skipping: {fname}")
+                        continue
+
                     url = f"{base_url}/{fname}"
-                    _append_upgrade_log(f"Checking fast mirror: {fname}")
-                    with cli.stream("GET", url) as resp:
-                        if resp.status_code != 200:
-                            return False
-                        total_len = int(resp.headers.get("content-length", 0) or 0)
-                        zip_path = dl_cache / fname
-                        downloaded = 0
-                        t0 = time.monotonic()
-                        prev_t = 0.0
-                        prev_b = 0
-                        ema_speed = 0.0
-                        dl_span = (p_end - p_start) * 0.80
-                        with open(zip_path, "wb") as fh:
-                            for chunk in resp.iter_bytes(chunk_size=262144):
-                                if not chunk:
-                                    continue
-                                fh.write(chunk)
-                                downloaded += len(chunk)
-                                now_t = time.monotonic() - t0
-                                dt = now_t - prev_t
-                                if dt >= 0.35:
-                                    inst = (downloaded - prev_b) / dt
-                                    ema_speed = inst if ema_speed <= 0.1 else (ema_speed * 0.65 + inst * 0.35)
+                    zip_path = dl_cache / fname
+                    part_path = dl_cache / f"{fname}.part"
+                    dl_span = (p_end - p_start) * 0.80
+
+                    if not zip_path.exists():
+                        attempt = 0
+                        while True:
+                            try:
+                                existing = part_path.stat().st_size if part_path.exists() else 0
+                                headers = {"Range": f"bytes={existing}-"} if existing > 0 else {}
+                                if existing > 0:
+                                    _append_upgrade_log(f"Resuming {fname} from {existing // (1024 * 1024)} MB...")
+                                else:
+                                    _append_upgrade_log(f"Checking fast mirror: {fname}")
+
+                                with cli.stream("GET", url, headers=headers) as resp:
+                                    if resp.status_code == 416:
+                                        cr = resp.headers.get("content-range", "")
+                                        expected = int(cr.split("/")[-1]) if "/" in cr and cr.split("/")[-1].isdigit() else 0
+                                        if expected > 0 and existing == expected:
+                                            part_path.replace(zip_path)
+                                            break
+                                        part_path.unlink(missing_ok=True)
+                                        raise RuntimeError("HTTP 416 range mismatch, restarting part")
+                                    if resp.status_code not in (200, 206):
+                                        if resp.status_code == 404:
+                                            return False
+                                        raise RuntimeError(f"HTTP {resp.status_code}")
+
+                                    is_partial = (resp.status_code == 206 and existing > 0)
+                                    cr = resp.headers.get("content-range", "")
+                                    if is_partial and "/" in cr and cr.split("/")[-1].isdigit():
+                                        total_len = int(cr.split("/")[-1])
+                                    else:
+                                        clen = int(resp.headers.get("content-length", 0) or 0)
+                                        total_len = (existing + clen) if is_partial else clen
+
+                                    mode = "ab" if is_partial else "wb"
+                                    downloaded = existing if is_partial else 0
+                                    t0 = time.monotonic()
+                                    prev_t = 0.0
                                     prev_b = downloaded
-                                    prev_t = now_t
-                                    ratio = min(1.0, downloaded / total_len) if total_len > 0 else 0.5
-                                    rem_b = max(0, total_len - downloaded) if total_len > 0 else 0
+                                    ema_speed = 0.0
+                                    with open(part_path, mode) as fh:
+                                        for chunk in resp.iter_bytes(chunk_size=262144):
+                                            if not chunk:
+                                                continue
+                                            fh.write(chunk)
+                                            downloaded += len(chunk)
+                                            now_t = time.monotonic() - t0
+                                            dt = now_t - prev_t
+                                            if dt >= 0.35:
+                                                inst = (downloaded - prev_b) / dt
+                                                ema_speed = inst if ema_speed <= 0.1 else (ema_speed * 0.65 + inst * 0.35)
+                                                prev_b = downloaded
+                                                prev_t = now_t
+                                                ratio = min(1.0, downloaded / total_len) if total_len > 0 else 0.5
+                                                rem_b = max(0, total_len - downloaded) if total_len > 0 else 0
+                                                _upgrade_state.update({
+                                                    "progress": float(p_start + dl_span * ratio),
+                                                    "stage": f"Downloading DJ Smart Mix ({idx}/3): {downloaded // (1024*1024)} / {max(1, total_len // (1024*1024))} MB",
+                                                    "speed_text": _fmt_speed(ema_speed),
+                                                    "eta_text": _fmt_eta(rem_b / ema_speed) if (total_len > 0 and ema_speed > 1024.0) else "Calculating ETA...",
+                                                })
+                                if total_len > 0 and downloaded < total_len:
+                                    raise RuntimeError(f"Incomplete stream ({downloaded}/{total_len} bytes)")
+                                part_path.replace(zip_path)
+                                break
+                            except Exception as dl_exc:
+                                attempt += 1
+                                if attempt > max_retries:
+                                    raise RuntimeError(f"Download failed after {max_retries} retries: {dl_exc}") from dl_exc
+                                wait_sec = min(15, 2 + attempt * 2)
+                                _append_upgrade_log(f"Network interrupted ({dl_exc}); retrying in {wait_sec}s ({attempt}/{max_retries})...")
+                                for rem_s in range(wait_sec, 0, -1):
                                     _upgrade_state.update({
-                                        "progress": float(p_start + dl_span * ratio),
-                                        "stage": f"Downloading DJ Smart Mix ({idx}/3): {downloaded // (1024*1024)} / {max(1, total_len // (1024*1024))} MB",
-                                        "speed_text": _fmt_speed(ema_speed),
-                                        "eta_text": _fmt_eta(rem_b / ema_speed) if (total_len > 0 and ema_speed > 1024.0) else "Calculating ETA...",
+                                        "stage": f"Waiting to reconnect ({idx}/3) — retry in {rem_s}s...",
+                                        "speed_text": "Paused (offline)",
+                                        "eta_text": f"Retry {attempt}/{max_retries}",
                                     })
-                        _upgrade_state.update({
-                            "progress": float(p_start + dl_span),
-                            "stage": f"Extracting DJ Smart Mix ({idx}/3)...",
-                            "speed_text": "Extracting...",
-                            "eta_text": "Almost done",
-                        })
-                        _append_upgrade_log(f"Extracting {fname}...")
-                        target_dir.mkdir(parents=True, exist_ok=True)
-                        with zipfile.ZipFile(zip_path, "r") as zf:
-                            zf.extractall(target_dir)
-                        try:
-                            zip_path.unlink()
-                        except Exception:
-                            pass
+                                    time.sleep(1.0)
+
+                    _upgrade_state.update({
+                        "progress": float(p_start + dl_span),
+                        "stage": f"Extracting DJ Smart Mix ({idx}/3)...",
+                        "speed_text": "Extracting...",
+                        "eta_text": "Almost done",
+                    })
+                    _append_upgrade_log(f"Extracting {fname}...")
+                    target_dir.mkdir(parents=True, exist_ok=True)
+                    with zipfile.ZipFile(zip_path, "r") as zf:
+                        zf.extractall(target_dir)
+                    done_marker.write_text("ok", encoding="utf-8")
+                    try:
+                        zip_path.unlink()
+                    except Exception:
+                        pass
             models_dir.mkdir(parents=True, exist_ok=True)
             return True
         except Exception as exc:
             _append_upgrade_log(f"GitHub fast pack unavailable ({exc}); falling back to pip...")
             return False
+
+    def _has_nvidia_gpu() -> bool:
+        if sys.platform != "win32":
+            return False
+        try:
+            res = subprocess.run(
+                ["nvidia-smi", "-L"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=5,
+                creationflags=NO_WINDOW,
+            )
+            if res.returncode == 0 and "gpu" in (res.stdout or "").lower():
+                return True
+        except Exception:
+            pass
+        try:
+            res2 = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name -join ';'"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=6,
+                creationflags=NO_WINDOW,
+            )
+            if res2.returncode == 0 and "nvidia" in (res2.stdout or "").lower():
+                return True
+        except Exception:
+            pass
+        return False
 
     def _run_upgrade():
         import json as pyjson
@@ -3724,7 +4010,7 @@ def upgrade_to_pro():
         engine_dir = Path(__file__).resolve().parent
         dl_cache = engine_dir / "_dl_cache_live"
         try:
-            shutil.rmtree(dl_cache, ignore_errors=True)
+            # Preserve existing .part / .done files in dl_cache so interrupted downloads resume
             dl_cache.mkdir(parents=True, exist_ok=True)
             req_full = engine_dir / "requirements.txt"
             py = sys.executable
@@ -3738,7 +4024,9 @@ def upgrade_to_pro():
                         ext_managed.unlink()
                     except Exception:
                         pass
-                if _try_github_release_pack(engine_dir, dl_cache, py):
+                has_nvidia = _has_nvidia_gpu()
+                if has_nvidia and _try_github_release_pack(engine_dir, dl_cache, py):
+                    shutil.rmtree(dl_cache, ignore_errors=True)
                     (engine_dir / "edition.json").write_text(pyjson.dumps({"edition": "deluxe"}), encoding="utf-8")
                     _append_upgrade_log("DJ Smart Mix ready! Please restart Lyrisp to activate.")
                     _upgrade_state.update({
@@ -3749,19 +4037,40 @@ def upgrade_to_pro():
                         "running": False,
                     })
                     return
-                torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "torch", "torchaudio", "--index-url", "https://download.pytorch.org/whl/cu128"]
-            elif sys.platform == "darwin" and platform.machine().lower() == "x86_64":
-                torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "numpy<2", "torch==2.2.2", "torchaudio==2.2.2", "torchvision==0.17.2"]
+                if has_nvidia:
+                    if req_full.exists():
+                        _run_pip_tracked(
+                            [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "-r", str(req_full)],
+                            engine_dir, dl_cache, 0.05, 0.28, 1000.0, 0, "Downloading Demucs v4 & CUE-DETR",
+                        )
+                    base_b = _dir_bytes(dl_cache)
+                    torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "--force-reinstall", "--no-deps", "torch", "torchaudio", "--index-url", "https://download.pytorch.org/whl/cu128"]
+                    _run_pip_tracked(torch_cmd, engine_dir, dl_cache, 0.28, 0.90, 3800.0, base_b, "Downloading PyTorch (CUDA)")
+                else:
+                    _append_upgrade_log("No NVIDIA GPU detected — installing DirectML backend for AMD/Intel GPU & NPU...")
+                    _run_pip_tracked(
+                        [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "torch-directml"],
+                        engine_dir, dl_cache, 0.05, 0.65, 1600.0, 0, "Downloading DirectML (AMD/Intel GPU & NPU)",
+                    )
+                    base_b = _dir_bytes(dl_cache)
+                    if req_full.exists():
+                        _run_pip_tracked(
+                            [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "-r", str(req_full)],
+                            engine_dir, dl_cache, 0.65, 0.90, 2200.0, base_b, "Downloading Demucs v4 & CUE-DETR",
+                        )
             else:
-                torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "torch", "torchaudio", "torchvision"]
+                if sys.platform == "darwin" and platform.machine().lower() == "x86_64":
+                    torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "numpy<2", "torch==2.2.2", "torchaudio==2.2.2", "torchvision==0.17.2"]
+                else:
+                    torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "torch", "torchaudio", "torchvision"]
 
-            _run_pip_tracked(torch_cmd, engine_dir, dl_cache, 0.05, 0.72, 2800.0, 0, "Downloading PyTorch")
-            base_b = _dir_bytes(dl_cache)
-            if req_full.exists():
-                _run_pip_tracked(
-                    [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "-r", str(req_full)],
-                    engine_dir, dl_cache, 0.72, 0.90, 3200.0, base_b, "Downloading Demucs v4 & CUE-DETR",
-                )
+                _run_pip_tracked(torch_cmd, engine_dir, dl_cache, 0.05, 0.72, 2800.0, 0, "Downloading PyTorch")
+                base_b = _dir_bytes(dl_cache)
+                if req_full.exists():
+                    _run_pip_tracked(
+                        [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "-r", str(req_full)],
+                        engine_dir, dl_cache, 0.72, 0.90, 3200.0, base_b, "Downloading Demucs v4 & CUE-DETR",
+                    )
 
             bundle_py = engine_dir / "bundle_models.py"
             if bundle_py.exists():
@@ -3927,6 +4236,7 @@ def setup_llm(req: Optional[SetupLlmReq] = None):
 @app.post("/test_llm")
 def test_llm_endpoint(req: TestLlmReq):
     base_url = _validate_local_ollama_url(req.endpoint)
+    target = (getattr(req, "model", None) or "gemma4:e2b").strip() or "gemma4:e2b"
     try:
         ollama_up, active_m, models = _resolve_ollama_model(base_url, target)
         if not ollama_up:
@@ -4171,17 +4481,35 @@ def apply_patch(req: ApplyPatchReq):
     return {"ok": True, "updated": updated, "restart_required": "engine.py" in updated, "applied_patch": patch_info}
 
 
+@app.get("/diagnostics/report")
+def diagnostics_report():
+    import json as pyjson
+    events = []
+    try:
+        if DIAG_LOG_PATH.exists():
+            lines = DIAG_LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-100:]
+            for ln in lines:
+                try:
+                    events.append(pyjson.loads(ln))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return {"ok": True, "path": str(DIAG_LOG_PATH), "count": len(events), "events": events}
+
+
 @app.post("/pronounce_lyrics")
 def pronounce_lyrics_endpoint(req: TranslateLyricsReq):
     """Generates natural, easy-to-read English phonetic pronunciation for an entire song in one batch via local Ollama."""
     import json as pyjson
+    _wait_for_mix_idle_before_llm()
     base_url = _validate_local_ollama_url(req.llm_endpoint)
     ollama_up, model_name, _ = _resolve_ollama_model(base_url, req.llm_model)
     if not ollama_up or not model_name:
         return {"ok": False, "provider": None, "lines": []}
-    non_empty = [(i, ln.text.strip()) for i, ln in enumerate(req.lines) if ln.text.strip()]
+    non_empty = [(i, ln.text.strip()) for i, ln in enumerate(req.lines) if ln.text.strip() and _line_needs_pronunciation(ln.text, req.target_lang)]
     if not non_empty:
-        return {"ok": True, "provider": f"{model_name} (Local AI)", "lines": [{"time_ms": ln.time_ms, "text": ""} for ln in req.lines]}
+        return {"ok": True, "provider": "Skipped (Native/English)", "lines": [{"time_ms": ln.time_ms, "text": ""} for ln in req.lines]}
     prompt = (
         f'You are a phonetic lyricist creating natural, easy-to-read English pronunciation guides for "{req.song_title}" by "{req.song_artist}".\n'
         "RULES (CRITICAL):\n"
@@ -4191,11 +4519,20 @@ def pronounce_lyrics_endpoint(req: TranslateLyricsReq):
         "Lyrics:\n" + "\n".join(f"{i}: {txt}" for i, txt in non_empty)
     )
     try:
-        resp = httpx.post(
-            f"{base_url}/api/generate",
-            json={"model": model_name, "prompt": prompt, "stream": False, "format": "json", "keep_alive": 0},
-            timeout=60.0,
-        )
+        with _gpu_ai_lock:
+            resp = httpx.post(
+                f"{base_url}/api/generate",
+                json={
+                    "model": model_name,
+                    "prompt": prompt,
+                    "stream": False,
+                    "format": "json",
+                    "think": False,
+                    "options": {"num_ctx": 4096, "temperature": 0.15},
+                    "keep_alive": 0,
+                },
+                timeout=45.0,
+            )
         if resp.status_code != 200:
             return {"ok": False, "provider": None, "lines": []}
         raw_txt = resp.json().get("response", "").strip()
@@ -4216,15 +4553,34 @@ def translate_lyrics_endpoint(req: TranslateLyricsReq):
     video_id = (req.video_id or "").strip()
     api_base = _resolve_api_base(req.telemetry_url)
 
+    if not any(_line_needs_translation(ln.text, req.target_lang) for ln in req.lines):
+        empty_out = [{"time_ms": ln.time_ms, "text": ""} for ln in req.lines]
+        return {
+            "provider": "Skipped (Same Language)",
+            "hardware": hw,
+            "lines": empty_out,
+            "pron_lines": empty_out if req.include_pron else [],
+            "hitl_status": "skipped",
+        }
+
     # 1. Local SQLite cache (approved or valid AI cache)
     if video_id and not req.force_google:
         cached = _lyrics_cache_get(video_id, req.target_lang)
         if cached and isinstance(cached.get("lines"), list) and len(cached["lines"]) == len(req.lines):
+            filt_lines = [
+                {"time_ms": ln.time_ms, "text": c.get("text", "") if _line_needs_translation(ln.text, req.target_lang) else ""}
+                for ln, c in zip(req.lines, cached["lines"])
+            ]
+            raw_pr = cached.get("pron_lines", []) if req.include_pron else []
+            filt_pr = [
+                {"time_ms": ln.time_ms, "text": p.get("text", "") if _line_needs_pronunciation(ln.text, req.target_lang) else ""}
+                for ln, p in zip(req.lines, raw_pr)
+            ] if len(raw_pr) == len(req.lines) else []
             return {
                 "provider": "SQLite Cache",
                 "hardware": hw,
-                "lines": cached["lines"],
-                "pron_lines": cached.get("pron_lines", []) if req.include_pron else [],
+                "lines": filt_lines,
+                "pron_lines": filt_pr,
                 "hitl_status": cached.get("status", "pending"),
             }
 

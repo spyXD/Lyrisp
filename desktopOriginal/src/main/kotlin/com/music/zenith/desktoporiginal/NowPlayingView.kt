@@ -149,16 +149,27 @@ fun NowPlayingView(
             smoothPosMsState.longValue = polledMs
         }
     }
-    LaunchedEffect(session.isPlaying, session.playerOpen) {
+    LaunchedEffect(session.isPlaying, session.playerOpen, session.pcSettings.highRefreshRate120Fps) {
         if (!session.isPlaying || !session.playerOpen) return@LaunchedEffect
+        val is120 = session.pcSettings.highRefreshRate120Fps
         var lastNs = 0L
         while (true) {
-            withFrameNanos { ns ->
+            if (is120) {
+                withFrameNanos { ns ->
+                    if (lastNs != 0L) {
+                        val dtMs = ((ns - lastNs) / 1_000_000L).coerceIn(0L, 100L)
+                        smoothPosMsState.longValue += dtMs
+                    }
+                    lastNs = ns
+                }
+            } else {
+                kotlinx.coroutines.delay(16L)
+                val nowNs = System.nanoTime()
                 if (lastNs != 0L) {
-                    val dtMs = ((ns - lastNs) / 1_000_000L).coerceIn(0L, 100L)
+                    val dtMs = ((nowNs - lastNs) / 1_000_000L).coerceIn(0L, 100L)
                     smoothPosMsState.longValue += dtMs
                 }
-                lastNs = ns
+                lastNs = nowNs
             }
         }
     }
@@ -903,18 +914,22 @@ fun NowPlayingView(
                             .weight(1f)
                             .fillMaxWidth()
                             .padding(end = if (session.rightMode == PlayerRightMode.LYRICS) 54.dp else 0.dp)
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.00f to Color.Transparent,
-                                        0.10f to Color.Black,
-                                        0.86f to Color.Black,
-                                        1.00f to Color.Transparent,
-                                    ),
-                                    blendMode = BlendMode.DstIn,
-                                )
+                            .let { mod ->
+                                if (session.rightMode == PlayerRightMode.LYRICS) {
+                                    mod.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                        .drawWithContent {
+                                            drawContent()
+                                            drawRect(
+                                                brush = Brush.verticalGradient(
+                                                    0.00f to Color.Transparent,
+                                                    0.10f to Color.Black,
+                                                    0.86f to Color.Black,
+                                                    1.00f to Color.Transparent,
+                                                ),
+                                                blendMode = BlendMode.DstIn,
+                                            )
+                                        }
+                                } else mod
                             },
                     ) {
                         rightPaneContent()
@@ -970,18 +985,22 @@ fun NowPlayingView(
                             .weight(0.54f)
                             .fillMaxHeight()
                             .padding(top = topSafePad + 6.dp, bottom = bottomSafePad, start = 16.dp, end = rightSideEndPad)
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.00f to Color.Transparent,
-                                        0.14f to Color.Black,
-                                        0.82f to Color.Black,
-                                        1.00f to Color.Transparent,
-                                    ),
-                                    blendMode = BlendMode.DstIn,
-                                )
+                            .let { mod ->
+                                if (session.rightMode == PlayerRightMode.LYRICS) {
+                                    mod.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                        .drawWithContent {
+                                            drawContent()
+                                            drawRect(
+                                                brush = Brush.verticalGradient(
+                                                    0.00f to Color.Transparent,
+                                                    0.14f to Color.Black,
+                                                    0.82f to Color.Black,
+                                                    1.00f to Color.Transparent,
+                                                ),
+                                                blendMode = BlendMode.DstIn,
+                                            )
+                                        }
+                                } else mod
                             },
                     ) {
                         rightPaneContent()

@@ -18,8 +18,8 @@ Name "${APP_NAME}"
 OutFile "${OUT_FILE}"
 RequestExecutionLevel user
 SilentInstall silent
-SetCompressor /SOLID lzma
-SetCompressorDictSize 32
+; payload.zip is already compressed — avoid /SOLID lzma so the installer UI launches in <1s instead of unpacking 338MB first
+SetCompress off
 
 !ifdef ICON_PATH
   Icon "${ICON_PATH}"

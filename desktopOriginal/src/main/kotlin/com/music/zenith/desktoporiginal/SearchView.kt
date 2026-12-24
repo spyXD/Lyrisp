@@ -116,7 +116,7 @@ fun SearchView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = horizPad, end = horizPad, top = topPad, bottom = 104.dp),
+            .padding(start = horizPad, end = horizPad, top = topPad),
     ) {
         // Non-clipping Frosted BasicTextField Search Capsule (Bug_searchInputTextClipped fix)
         Row(
@@ -252,7 +252,10 @@ fun SearchView(
                     }
                 }
                 session.searchResults.isNotEmpty() -> {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 104.dp),
+                    ) {
                         itemsIndexed(session.searchResults) { _, song ->
                             Row(
                                 modifier = Modifier
@@ -293,6 +296,7 @@ fun SearchView(
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(categoryCols),
                         modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 104.dp),
                         verticalArrangement = Arrangement.spacedBy(categoryGap),
                         horizontalArrangement = Arrangement.spacedBy(categoryGap),
                     ) {

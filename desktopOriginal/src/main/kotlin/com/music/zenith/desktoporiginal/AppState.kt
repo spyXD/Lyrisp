@@ -582,12 +582,15 @@ class ZenithSessionState {
     var upgradeError by mutableStateOf<String?>(null)
     var showUpgradePopup by mutableStateOf(false)
     var showEditionNotice by mutableStateOf(false)
+    var showLlmTestNotice by mutableStateOf(false)
     var settingsScrollTarget by mutableStateOf<String?>(null)
     var llmApiStatus by mutableStateOf<String?>(null)
     var llmConsentInstalled by mutableStateOf<Boolean?>(null)
     var llmSetupRunning by mutableStateOf(false)
     var llmSetupStage by mutableStateOf("")
     var activeFeedbackPrompt by mutableStateOf<AutoMixFeedbackPrompt?>(null)
+    // 50/50 Dual Playlist Mode: "vibe_spread" (beat/style match, artists spread out) vs "classic_related"
+    var playlistStyleMode by mutableStateOf("vibe_spread")
     var statsRefreshTick by mutableLongStateOf(0L)
     var onlineSyncStatus by mutableStateOf<String?>(null)
     var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
@@ -779,6 +782,7 @@ object SmartShuffleScorer {
         candidateEnergy: Double? = null,
         seedValence: Double? = null,
         candidateValence: Double? = null,
+        diverseArtistMode: Boolean = false,
     ): Float {
         var score = 1.0f
         val candArtist = candidate.artist.trim().lowercase()
@@ -789,14 +793,19 @@ object SmartShuffleScorer {
             if (scriptBucket("${candidate.title} ${candidate.artist}") == scriptBucket("${seed.title} ${seed.artist}")) {
                 score += 1.4f
             }
-            if (candArtist.isNotBlank() && seedArtist.isNotBlank() && candArtist == seedArtist) {
+            if (!diverseArtistMode && candArtist.isNotBlank() && seedArtist.isNotBlank() && candArtist == seedArtist) {
                 score += 1.1f
             }
         }
         val recentCount = recentArtists.count { it == candArtist && candArtist.isNotBlank() }
-        if (recentCount >= 2) score -= 2.5f * (recentCount - 1)
-        if (recentArtists.take(2).all { it == candArtist && candArtist.isNotBlank() }) {
-            score -= 3.0f
+        if (diverseArtistMode) {
+            if (recentCount >= 1) score -= 2.2f * recentCount
+            if (candArtist.isNotBlank() && candArtist == seedArtist) score -= 1.0f
+        } else {
+            if (recentCount >= 2) score -= 2.5f * (recentCount - 1)
+            if (recentArtists.take(2).all { it == candArtist && candArtist.isNotBlank() }) {
+                score -= 3.0f
+            }
         }
         if (candidate.videoId in recentSkippedVideoIds) {
             score -= 6.0f
@@ -833,21 +842,40 @@ object SmartShuffleScorer {
         stepBEnabled: Boolean,
         seedEnergy: Double? = null,
         seedValence: Double? = null,
-    ): List<Song> = candidates.sortedByDescending { song ->
-        scoreCandidate(
-            candidate = song,
-            seed = seed,
-            seedBpm = seedBpm,
-            candidateBpm = null,
-            recentArtists = recentArtists,
-            skippedArtistPenalties = skippedArtistPenalties,
-            recentSkippedVideoIds = recentSkippedVideoIds,
-            stepBEnabled = stepBEnabled,
-            seedEnergy = seedEnergy,
-            candidateEnergy = null,
-            seedValence = seedValence,
-            candidateValence = null,
-        )
+        diverseArtistMode: Boolean = false,
+    ): List<Song> {
+        val sorted = candidates.sortedByDescending { song ->
+            scoreCandidate(
+                candidate = song,
+                seed = seed,
+                seedBpm = seedBpm,
+                candidateBpm = null,
+                recentArtists = recentArtists,
+                skippedArtistPenalties = skippedArtistPenalties,
+                recentSkippedVideoIds = recentSkippedVideoIds,
+                stepBEnabled = stepBEnabled,
+                seedEnergy = seedEnergy,
+                candidateEnergy = null,
+                seedValence = seedValence,
+                candidateValence = null,
+                diverseArtistMode = diverseArtistMode,
+            ) + (kotlin.random.Random.nextFloat() * 1.25f)
+        }
+        if (!diverseArtistMode || sorted.size <= 2) return sorted
+        // Spread artists evenly while preserving high vibe/beat score
+        val pool = sorted.toMutableList()
+        val out = ArrayList<Song>(pool.size)
+        var lastArtist = seed?.artist?.trim()?.lowercase().orEmpty()
+        while (pool.isNotEmpty()) {
+            val pickIdx = pool.indexOfFirst { s ->
+                val a = s.artist.trim().lowercase()
+                a.isBlank() || a != lastArtist
+            }.let { if (it >= 0) it else 0 }
+            val chosen = pool.removeAt(pickIdx)
+            out.add(chosen)
+            lastArtist = chosen.artist.trim().lowercase()
+        }
+        return out
     }
 }
 
