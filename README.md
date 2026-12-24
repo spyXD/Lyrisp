@@ -99,7 +99,7 @@ Get the latest installers from [GitHub Releases (`v0.1`)](https://github.com/spy
 | Edition | Installer | Notes |
 | --- | --- | --- |
 | **Standard** | [`Lyrisp-macOS-Intel-Standard.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Lyrisp-macOS-Intel-Standard.dmg) | ~355 MB · Lightweight DSP AutoMix · Intel Mac 2017+ (or Apple Silicon via Rosetta 2) |
-| **Deluxe** | [`Lyrisp-macOS-Intel-Deluxe.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Lyrisp-macOS-Intel-Deluxe.dmg) | ~734 MB · Full `Demucs v4` + `CUE-DETR` AI Mix |
+| **Deluxe** | [`Lyrisp-macOS-Intel-Deluxe.dmg`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/Lyrisp-macOS-Intel-Deluxe.dmg) | ~734 MB · Full `Demucs v4` + `CUE-DETR` AI Mix · **Apple Silicon M1+ recommended (via Rosetta 2)**; Intel Mac use **Standard** |
 
 > **macOS First-Launch Tip:** Drag `Lyrisp.app` to **Applications**. If macOS Gatekeeper blocks it, go to **System Settings → Privacy & Security → Open Anyway** (or run `xattr -cr /Applications/Lyrisp.app` in Terminal). You can also build native ARM64 locally via [`build_mac_app.sh`](build_mac_app.sh) and [`README_MAC.md`](README_MAC.md).
 
@@ -120,13 +120,15 @@ Get the latest installers from [GitHub Releases (`v0.1`)](https://github.com/spy
 | Tier (macOS) | OS &amp; Chip | RAM | GPU / Acceleration | Disk Space (`.dmg` / `.app` + Cache) |
 | --- | --- | --- | --- | --- |
 | **Minimum (Standard)** | **macOS 12.0+** · Intel Mac (2017+) or Apple Silicon (M1–M4) | **8 GB** (4 GB min) | Integrated GPU (**Metal** — e.g. Intel Iris Plus 640+ / Apple GPU) | **`~355 MB`** `.dmg` · **`~575 MB`** `.app` (**~1 GB** w/ cache) |
-| **Recommended (Deluxe AI)** | **macOS 12.0+** · Apple Silicon (**M1–M4** recommended) or Intel i5+ | **8 GB** min (auto-frees finished tracks) · **16 GB** recommended | **Apple Silicon `MPS` (Metal)** · *Intel Mac uses CPU fallback* | **`~734 MB`** `.dmg` · **`~1.5 GB`** `.app` (**~2.5 GB** w/ AI models) |
+| **Recommended (Deluxe AI / DJ Smart Mix)** | **macOS 12.0+** · **Apple Silicon (M1 or newer)** *(runs via Rosetta 2 for now)* | **8 GB** min (auto-frees finished tracks) · **16 GB** recommended | **Apple Silicon** (via Rosetta 2 now; Native ARM64 `MPS` planned) · *Intel Mac: Standard mode only (CPU limit)* | **`~734 MB`** `.dmg` · **`~1.5 GB`** `.app` (**~2.5 GB** w/ AI models) |
 | **Optional Local LLM (`Gemma 4 E2B`)** | **macOS 12.0+** · **Apple Silicon (M1–M4) only** | **16 GB+** Unified Memory (`> 8 GB` required) | Apple Silicon GPU (`Ollama`) | **`+4.2 GB`** (Ollama + `gemma4:e2b`) |
 
 > **Note:** Systems with **< 4 GB VRAM** still translate lyrics accurately via online/standard fallback without installing the Local LLM.
 
 > [!WARNING]
-> **Apple Silicon (MacBook M1–M4) Note:** หากใช้งานตัว Build ที่สร้างจาก Mac Intel (`x86_64`) บน MacBook ชิป M-series อาจพบปัญหาด้านการใช้งานหรือประสิทธิภาพเล็กน้อย และ**จำเป็นต้องรันผ่าน Rosetta 2** (ติดตั้งได้ด้วยคำสั่ง `softwareupdate --install-rosetta` หรือคลิกขวาที่ `Lyrisp.app` → **Get Info** → ติ๊ก **Open using Rosetta**) จนกว่าจะใช้ตัว Build แบบ Native ARM64 จากเครื่อง Apple Silicon / GitHub Actions (`macos-latest`) ครับ
+> **macOS Compatibility Note (M1+ vs Intel):**
+> - **MacBook ชิป Apple Silicon (M1 ขึ้นไป):** แนะนำสำหรับใช้งานเต็มรูปแบบ (รวมถึง **DJ Smart Mix**) โดยช่วงนี้ให้รันผ่าน **Rosetta 2** ไปก่อน (`softwareupdate --install-rosetta` หรือคลิกขวาที่ `Lyrisp.app` → **Get Info** → ติ๊ก **Open using Rosetta**) จนกว่าจะมี Native ARM64 build
+> - **MacBook ชิป Intel:** แนะนำให้ใช้เฉพาะ **โหมดปกติ (Standard)** เท่านั้น **ไม่รองรับโหมด DJ Smart Mix** เนื่องจากข้อจำกัดด้านประสิทธิภาพของ CPU บน Intel Mac ไม่เพียงพอสำหรับการแยกสเตม AI แบบเรียลไทม์ครับ
 
 ---
 
