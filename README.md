@@ -92,7 +92,8 @@ Get the latest installers from [GitHub Releases (`v0.1`)](https://github.com/spy
 | **Standard** | [`LyrispSetup.exe`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/LyrispSetup.exe) *(Unified Installer)* | ~253 MB · Embedded Python 3.11 (`pythonw.exe`, zero terminal) · Choose **Standard** or **Deluxe AI** during setup |
 | **Deluxe** | [`LyrispSetup.exe`](https://github.com/spyXD/Lyrisp/releases/download/desktop-latest/LyrispSetup.exe) *(Tick **Deluxe Audio AI** during setup)* | Same ~253 MB installer · Tick **Deluxe Audio AI** to auto-setup `Demucs v4` + `CUE-DETR` (~3.8 GB from official PyTorch/PyPI) |
 
-> **Windows SmartScreen Note:** Because `v0.1` installers are not yet code-signed with a commercial certificate, Windows SmartScreen may show *"Windows protected your PC"* on first run. Click **More info → Run anyway** to start the Liquid Glass installer.
+> **Windows SmartScreen / Microsoft Defender Note:** Because `v0.1` installers are not yet code-signed with a commercial certificate, **Microsoft Defender / Windows SmartScreen** may show *"Windows protected your PC"* on first run. Don't worry — click **More info → Run anyway** to start the Liquid Glass installer.  
+> *(หมายเหตุ: หาก **Microsoft Defender / SmartScreen** เด้งเตือนตอนเปิดไฟล์ติดตั้ง ไม่ต้องตกใจครับ เนื่องจากเวอร์ชัน `v0.1` ยังไม่ได้ยื่นใบเซ็นรับรอง Code-Signing Certificate ให้ Microsoft รู้จัก — สามารถกด **More info (ข้อมูลเพิ่มเติม) → Run anyway (เรียกใช้ต่อไป)** ได้เลยครับ)*
 
 ### <a id="download-macos"></a>macOS (Intel `x86_64` · Rosetta 2 on M1–M4)
 
