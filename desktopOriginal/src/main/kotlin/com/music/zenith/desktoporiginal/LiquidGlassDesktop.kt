@@ -144,50 +144,62 @@ fun Modifier.liquidGlass(
     elevation: Dp = 12.dp,
 ): Modifier = composed {
     val cfg = LocalPcGraphicsConfig.current
-    val effectiveBlur = (blurRadius * cfg.blurScale).coerceAtLeast(1.dp)
-    val surfaceTint = remember(tint, tintAlpha, cfg.enableDynamicBlur) {
-        val baseTint = if (IS_WINDOWS_OS) lerp(tint, Color(0xFF101016), 0.24f) else lerp(tint, Color.White, 0.16f)
+    val strengthNorm = ((cfg.blurScale - 0.15f) / (1.20f - 0.15f)).coerceIn(0f, 1f)
+    val baseFactor = (blurRadius.value / 14f).coerceIn(0.75f, 1.35f)
+    val effectiveBlur = if (cfg.enableDynamicBlur) {
+        ((2f + 32f * strengthNorm) * baseFactor).coerceIn(2f, 36f).dp
+    } else {
+        0.dp
+    }
+    val effectiveInputScale = if (strengthNorm < 0.35f) {
+        cfg.hazeInputScale.coerceAtLeast(0.45f)
+    } else {
+        cfg.hazeInputScale.coerceIn(0.24f, 0.45f)
+    }
+    val surfaceTint = remember(tint, tintAlpha, cfg.enableDynamicBlur, strengthNorm) {
+        val baseTint = if (IS_WINDOWS_OS) lerp(tint, Color(0xFF101016), 0.18f) else lerp(tint, Color.White, 0.14f)
         val clearAlpha = if (cfg.enableDynamicBlur) {
-            val winBoost = if (IS_WINDOWS_OS) 0.10f else 0f
-            (tintAlpha + winBoost).coerceIn(0.10f, 0.46f)
+            val winBoost = if (IS_WINDOWS_OS) 0.04f else 0f
+            (tintAlpha + winBoost + 0.08f * strengthNorm).coerceIn(0.10f, 0.50f)
         } else {
-            (tintAlpha + 0.36f).coerceIn(0.28f, 0.84f)
+            (tintAlpha + 0.56f).coerceIn(0.68f, 0.90f)
         }
         baseTint.copy(alpha = clearAlpha)
     }
-    val style = remember(surfaceTint, effectiveBlur) {
+    val style = remember(surfaceTint, effectiveBlur, strengthNorm) {
         HazeStyle(
             backgroundColor = Color.Transparent,
             tints = listOf(
                 HazeTint(surfaceTint),
-                HazeTint(Color.White.copy(alpha = if (IS_WINDOWS_OS) 0.035f else 0.045f)),
+                HazeTint(Color.White.copy(alpha = (0.02f + 0.04f * strengthNorm).coerceIn(0.02f, 0.06f))),
             ),
             blurRadius = effectiveBlur,
             noiseFactor = 0.0f,
-            fallbackTint = HazeTint(tint.copy(alpha = (tintAlpha + 0.30f).coerceAtMost(0.82f))),
+            fallbackTint = HazeTint(tint.copy(alpha = (tintAlpha + 0.36f).coerceAtMost(0.86f))),
         )
     }
-    val rimBrush = remember {
+    val rimBrush = remember(cfg.enableDynamicBlur) {
+        val rimScale = if (cfg.enableDynamicBlur) 1.0f else 0.58f
         Brush.linearGradient(
-            0.00f to Color.White.copy(alpha = 0.62f),
-            0.14f to Color(0xFFA8E0FF).copy(alpha = 0.26f),
-            0.32f to Color.White.copy(alpha = 0.03f),
-            0.68f to Color.White.copy(alpha = 0.03f),
-            0.86f to Color(0xFFFFB8D0).copy(alpha = 0.22f),
-            1.00f to Color.White.copy(alpha = 0.44f),
+            0.00f to Color.White.copy(alpha = 0.62f * rimScale),
+            0.14f to Color(0xFFA8E0FF).copy(alpha = 0.26f * rimScale),
+            0.32f to Color.White.copy(alpha = 0.03f * rimScale),
+            0.68f to Color.White.copy(alpha = 0.03f * rimScale),
+            0.86f to Color(0xFFFFB8D0).copy(alpha = 0.22f * rimScale),
+            1.00f to Color.White.copy(alpha = 0.44f * rimScale),
         )
     }
-    val sheenBrush = remember {
-        val topAlpha = if (IS_WINDOWS_OS) 0.09f else 0.12f
+    val sheenBrush = remember(cfg.enableDynamicBlur) {
+        val topAlpha = if (cfg.enableDynamicBlur) (if (IS_WINDOWS_OS) 0.09f else 0.12f) else 0.045f
         Brush.verticalGradient(
             0.0f to Color.White.copy(alpha = topAlpha),
             0.36f to Color.White.copy(alpha = 0.02f),
             1.0f to Color.Transparent,
         )
     }
-    val innerGlowBrush = remember {
+    val innerGlowBrush = remember(cfg.enableDynamicBlur) {
         Brush.linearGradient(
-            0.0f to Color.White.copy(alpha = if (IS_WINDOWS_OS) 0.12f else 0.18f),
+            0.0f to Color.White.copy(alpha = if (cfg.enableDynamicBlur) (if (IS_WINDOWS_OS) 0.12f else 0.18f) else 0.05f),
             0.32f to Color.Transparent,
         )
     }
@@ -203,9 +215,8 @@ fun Modifier.liquidGlass(
         .clip(shape)
         .let { m ->
             if (cfg.enableDynamicBlur) {
-                val withBase = if (IS_WINDOWS_OS) m.background(Color(0xFF0C0C11).copy(alpha = 0.16f)) else m
-                withBase.hazeEffect(hazeState, style) {
-                    inputScale = HazeInputScale.Fixed(cfg.hazeInputScale)
+                m.hazeEffect(hazeState, style) {
+                    inputScale = HazeInputScale.Fixed(effectiveInputScale)
                 }
             } else {
                 m.background(surfaceTint)
@@ -220,7 +231,7 @@ fun Modifier.liquidGlass(
 
 /**
  * Exact desktop port of Zenith's `OptimizedHaze.kt` `menuFrost` / `liveMenuFrost`:
- * Blurs underlying UI/artwork past legibility under `MenuFrostDark (0xFF1C1C1E)` at `0.80f` alpha
+ * Blurs underlying UI/artwork past legibility under `MenuFrostDark (0xFF1C1C1E)` with clean frost balance
  * so colors glow through warmly with ZERO text bleed-through, finished with Zenith's Apple specular rim.
  */
 @OptIn(ExperimentalHazeApi::class)
@@ -234,39 +245,54 @@ fun Modifier.liquidGlassMenu(
     elevation: Dp = 22.dp,
 ): Modifier = composed {
     val cfg = LocalPcGraphicsConfig.current
-    val effectiveBlur = (blurRadius * cfg.blurScale).coerceAtLeast(1.dp)
-    val effectiveAlpha = if (IS_WINDOWS_OS) (alpha + 0.10f).coerceAtMost(0.86f) else alpha
-    val style = remember(fill, effectiveAlpha, effectiveBlur) {
+    val strengthNorm = ((cfg.blurScale - 0.15f) / (1.20f - 0.15f)).coerceIn(0f, 1f)
+    val baseFactor = (blurRadius.value / 18f).coerceIn(0.85f, 1.30f)
+    val effectiveBlur = if (cfg.enableDynamicBlur) {
+        ((2f + 34f * strengthNorm) * baseFactor).coerceIn(2f, 36f).dp
+    } else {
+        0.dp
+    }
+    val effectiveAlpha = if (cfg.enableDynamicBlur) {
+        (alpha - 0.14f + 0.12f * strengthNorm).coerceIn(0.44f, 0.74f)
+    } else {
+        (alpha + 0.24f).coerceIn(0.88f, 0.96f)
+    }
+    val style = remember(fill, effectiveAlpha, effectiveBlur, strengthNorm) {
         HazeStyle(
-            backgroundColor = fill,
+            backgroundColor = Color.Transparent,
             tints = listOf(
                 HazeTint(fill.copy(alpha = effectiveAlpha)),
-                HazeTint(Color.White.copy(alpha = if (IS_WINDOWS_OS) 0.02f else 0.03f)),
+                HazeTint(Color.White.copy(alpha = (0.02f + 0.03f * strengthNorm).coerceIn(0.02f, 0.05f))),
             ),
             blurRadius = effectiveBlur,
             noiseFactor = 0f,
-            fallbackTint = HazeTint(fill),
+            fallbackTint = HazeTint(fill.copy(alpha = 0.92f)),
         )
     }
-    val rimBrush = remember {
+    val rimBrush = remember(cfg.enableDynamicBlur) {
+        val rimScale = if (cfg.enableDynamicBlur) 1.0f else 0.55f
         Brush.linearGradient(
-            0.00f to Color.White.copy(alpha = 0.56f),
-            0.14f to Color(0xFFA8E0FF).copy(alpha = 0.18f),
-            0.32f to Color.White.copy(alpha = 0.02f),
-            0.72f to Color.White.copy(alpha = 0.02f),
-            0.86f to Color(0xFFFFB8D0).copy(alpha = 0.14f),
-            1.00f to Color.White.copy(alpha = 0.38f),
+            0.00f to Color.White.copy(alpha = 0.56f * rimScale),
+            0.14f to Color(0xFFA8E0FF).copy(alpha = 0.18f * rimScale),
+            0.32f to Color.White.copy(alpha = 0.02f * rimScale),
+            0.72f to Color.White.copy(alpha = 0.02f * rimScale),
+            0.86f to Color(0xFFFFB8D0).copy(alpha = 0.14f * rimScale),
+            1.00f to Color.White.copy(alpha = 0.38f * rimScale),
         )
     }
-    val sheenBrush = remember {
+    val sheenBrush = remember(cfg.enableDynamicBlur) {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.08f),
+                Color.White.copy(alpha = if (cfg.enableDynamicBlur) 0.08f else 0.035f),
                 Color.White.copy(alpha = 0.0f),
             ),
         )
     }
-    val scale = if (liveBackground) 0.16f else cfg.hazeInputScale.coerceAtLeast(0.36f)
+    val scale = if (liveBackground) {
+        if (strengthNorm < 0.35f) 0.35f else 0.22f
+    } else {
+        if (strengthNorm < 0.35f) cfg.hazeInputScale.coerceAtLeast(0.45f) else cfg.hazeInputScale.coerceIn(0.28f, 0.45f)
+    }
 
     this
         .shadow(
@@ -279,12 +305,11 @@ fun Modifier.liquidGlassMenu(
         .clip(shape)
         .let { m ->
             if (cfg.enableDynamicBlur) {
-                val withBase = if (IS_WINDOWS_OS) m.background(fill.copy(alpha = (effectiveAlpha * 0.85f).coerceIn(0.68f, 0.86f))) else m
-                withBase.hazeEffect(hazeState, style) {
+                m.hazeEffect(hazeState, style) {
                     inputScale = HazeInputScale.Fixed(scale)
                 }
             } else {
-                m.background(fill.copy(alpha = (alpha + 0.14f).coerceAtMost(0.95f)))
+                m.background(fill.copy(alpha = effectiveAlpha))
             }
         }
         .background(sheenBrush)

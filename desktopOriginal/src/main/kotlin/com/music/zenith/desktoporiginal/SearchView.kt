@@ -58,25 +58,26 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
 private data class BrowseGenre(
-    val title: String,
+    val titleTh: String,
+    val titleEn: String,
     val query: String,
     val colorStart: Color,
     val colorEnd: Color,
 )
 
 private val BROWSE_GENRES = listOf(
-    BrowseGenre("วิทยุ · Hits Radio", "Top Hits Radio", Color(0xFFFF0A46), Color(0xFFB4002E)),
-    BrowseGenre("K-Pop", "K-Pop Hits", Color(0xFFE94B8B), Color(0xFF9C1D54)),
-    BrowseGenre("อัลเทอร์เนทีฟ", "Alternative Indie", Color(0xFFC5BD00), Color(0xFF7D7800)),
-    BrowseGenre("เพลงไทย", "เพลงไทย ยอดนิยม", Color(0xFF7442CC), Color(0xFF4B2596)),
-    BrowseGenre("ป๊อป", "Pop Hits", Color(0xFFDF5C92), Color(0xFF9D2F5E)),
-    BrowseGenre("T-Pop", "T-Pop Thailand", Color(0xFFE8669E), Color(0xFFB52B67)),
-    BrowseGenre("ฮิปฮอป/แร็พ", "Hip Hop Rap", Color(0xFF3E63DD), Color(0xFF233A99)),
-    BrowseGenre("ร็อค", "Rock Classics", Color(0xFFE65124), Color(0xFF9E2C0B)),
-    BrowseGenre("R&B / โซล", "R&B Soul", Color(0xFF8C5CE8), Color(0xFF5328A8)),
-    BrowseGenre("คันทรี / โฟล์ค", "Country Acoustic", Color(0xFFD68616), Color(0xFF8C5104)),
-    BrowseGenre("อิเล็กทรอนิกส์", "Electronic Dance EDM", Color(0xFF1F93D1), Color(0xFF0E5C8A)),
-    BrowseGenre("ชาร์ตฮิต", "Top 100 Global Charts", Color(0xFF6B8E23), Color(0xFF3F5710)),
+    BrowseGenre("วิทยุ · Hits Radio", "Radio · Hits Radio", "Top Hits Radio", Color(0xFFFF0A46), Color(0xFFB4002E)),
+    BrowseGenre("K-Pop", "K-Pop", "K-Pop Hits", Color(0xFFE94B8B), Color(0xFF9C1D54)),
+    BrowseGenre("อัลเทอร์เนทีฟ", "Alternative", "Alternative Indie", Color(0xFFC5BD00), Color(0xFF7D7800)),
+    BrowseGenre("เพลงไทย", "Thai Music", "เพลงไทย ยอดนิยม", Color(0xFF7442CC), Color(0xFF4B2596)),
+    BrowseGenre("ป๊อป", "Pop", "Pop Hits", Color(0xFFDF5C92), Color(0xFF9D2F5E)),
+    BrowseGenre("T-Pop", "T-Pop", "T-Pop Thailand", Color(0xFFE8669E), Color(0xFFB52B67)),
+    BrowseGenre("ฮิปฮอป/แร็พ", "Hip-Hop / Rap", "Hip Hop Rap", Color(0xFF3E63DD), Color(0xFF233A99)),
+    BrowseGenre("ร็อค", "Rock", "Rock Classics", Color(0xFFE65124), Color(0xFF9E2C0B)),
+    BrowseGenre("R&B / โซล", "R&B / Soul", "R&B Soul", Color(0xFF8C5CE8), Color(0xFF5328A8)),
+    BrowseGenre("คันทรี / โฟล์ค", "Country / Folk", "Country Acoustic", Color(0xFFD68616), Color(0xFF8C5104)),
+    BrowseGenre("อิเล็กทรอนิกส์", "Electronic", "Electronic Dance EDM", Color(0xFF1F93D1), Color(0xFF0E5C8A)),
+    BrowseGenre("ชาร์ตฮิต", "Top Charts", "Top 100 Global Charts", Color(0xFF6B8E23), Color(0xFF3F5710)),
 )
 
 @Composable
@@ -123,7 +124,7 @@ fun SearchView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Search", color = Color.White, fontSize = headerSize, fontWeight = FontWeight.Bold)
+            Text(uiText("ค้นหา", "Search"), color = Color.White, fontSize = headerSize, fontWeight = FontWeight.Bold)
 
             Row(
                 modifier = Modifier
@@ -148,7 +149,7 @@ fun SearchView(
                 ) {
                     if (session.query.isEmpty()) {
                         Text(
-                            text = "Artists, Songs, Lyrics & More",
+                            text = uiText("ศิลปิน เพลง เนื้อเพลง และอื่นๆ", "Artists, Songs, Lyrics & More"),
                             color = Color(0xFF9E9EA6),
                             fontSize = 15.sp,
                             lineHeight = 22.sp,
@@ -222,7 +223,7 @@ fun SearchView(
                         },
                         modifier = Modifier.size(26.dp).pcHoverHighlight(CircleShape),
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Color(0xFFAEAEB2), modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = uiText("ล้าง", "Clear"), tint = Color(0xFFAEAEB2), modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -236,7 +237,7 @@ fun SearchView(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.height(50.dp),
             ) {
-                Text("Search", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text(uiText("ค้นหา", "Search"), color = Color.White, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -281,67 +282,74 @@ fun SearchView(
                                     onClick = { session.openSongMenu(song) },
                                     modifier = Modifier.pcHoverHighlight(CircleShape),
                                 ) {
-                                    Icon(Icons.Rounded.MoreHoriz, contentDescription = "More Options", tint = Color.White)
+                                    Icon(Icons.Rounded.MoreHoriz, contentDescription = uiText("ตัวเลือกเพิ่มเติม", "More Options"), tint = Color.White)
                                 }
                             }
                         }
                     }
                 }
                 else -> {
-                    // Apple Music Desktop Browse View: Recently Searched + Browse Categories
-                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    // Apple Music Desktop Browse View: unified scrollable grid so Recently Searched + Browse Categories scroll together
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(categoryCols),
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(categoryGap),
+                        horizontalArrangement = Arrangement.spacedBy(categoryGap),
+                    ) {
                         if (session.recentSearches.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("รายการที่ค้นหาล่าสุด", color = Color.White, fontSize = sectionTitleSize, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        "ล้างข้อมูล",
-                                        color = Color(0xFF0A84FF),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .pointerHoverIcon(PointerIcon.Hand)
-                                            .clickable { session.clearRecentSearches() }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(recentGap)) {
-                                    items(session.recentSearches) { song ->
-                                        Row(
+                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(uiText("รายการที่ค้นหาล่าสุด", "Recently Searched"), color = Color.White, fontSize = sectionTitleSize, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            uiText("ล้างข้อมูล", "Clear"),
+                                            color = Color(0xFF0A84FF),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier
-                                                .width(recentCardW)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(Color(0x881A1A22))
-                                                .border(0.75.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                                                .pcHoverHighlight(RoundedCornerShape(14.dp), Color.White.copy(alpha = 0.10f))
-                                                .clickable {
-                                                    session.searchDropdownOpen = false
-                                                    onPlaySong(song)
-                                                }
-                                                .padding(10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            AsyncImage(
-                                                model = hiResArt(song.thumbnailUrl),
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
-                                            )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(song.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text("เพลง · ${song.artist}", color = Color(0xFFAEAEB2), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            }
-                                            IconButton(
-                                                onClick = { session.openSongMenu(song) },
-                                                modifier = Modifier.size(28.dp).pcHoverHighlight(CircleShape),
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .pointerHoverIcon(PointerIcon.Hand)
+                                                .clickable { session.clearRecentSearches() }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(recentGap)) {
+                                        items(session.recentSearches) { song ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .width(recentCardW)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color(0x881A1A22))
+                                                    .border(0.75.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                                                    .pcHoverHighlight(RoundedCornerShape(14.dp), Color.White.copy(alpha = 0.10f))
+                                                    .clickable {
+                                                        session.searchDropdownOpen = false
+                                                        onPlaySong(song)
+                                                    }
+                                                    .padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             ) {
-                                                Icon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                                                AsyncImage(
+                                                    model = hiResArt(song.thumbnailUrl),
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(song.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text("${uiText("เพลง", "Song")} · ${song.artist}", color = Color(0xFFAEAEB2), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                                IconButton(
+                                                    onClick = { session.openSongMenu(song) },
+                                                    modifier = Modifier.size(28.dp).pcHoverHighlight(CircleShape),
+                                                ) {
+                                                    Icon(Icons.Rounded.MoreHoriz, contentDescription = uiText("เพิ่มเติม", "More"), tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                                                }
                                             }
                                         }
                                     }
@@ -349,15 +357,11 @@ fun SearchView(
                             }
                         }
 
-                        Text("เลือกหาประเภท", color = Color.White, fontSize = sectionTitleSize, fontWeight = FontWeight.Bold)
+                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                            Text(uiText("เลือกหาประเภท", "Browse Categories"), color = Color.White, fontSize = sectionTitleSize, fontWeight = FontWeight.Bold)
+                        }
 
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(categoryCols),
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(categoryGap),
-                            horizontalArrangement = Arrangement.spacedBy(categoryGap),
-                        ) {
-                            items(BROWSE_GENRES) { genre ->
+                        items(BROWSE_GENRES) { genre ->
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -380,7 +384,7 @@ fun SearchView(
                                         modifier = Modifier.size(64.dp).align(Alignment.TopEnd),
                                     )
                                     Text(
-                                        genre.title,
+                                        uiText(genre.titleTh, genre.titleEn),
                                         color = Color.White,
                                         fontSize = categoryTitleSize,
                                         fontWeight = FontWeight.Bold,
@@ -389,7 +393,6 @@ fun SearchView(
                                 }
                             }
                         }
-                    }
                 }
             }
             } // end searchResultsHaze source Box
@@ -408,13 +411,9 @@ fun SearchView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 330.dp)
-                        .liquidGlassMenu(
-                            hazeState = searchResultsHaze,
-                            shape = RoundedCornerShape(16.dp),
-                            alpha = 0.78f,
-                            blurRadius = 32.dp,
-                            liveBackground = false,
-                        )
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xF6181822))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
                         .padding(vertical = 6.dp, horizontal = 6.dp),
                 ) {
                     session.searchSuggestions.take(8).forEachIndexed { idx, suggestion ->
@@ -450,7 +449,7 @@ fun SearchView(
                                 },
                                 modifier = Modifier.size(24.dp).pcHoverHighlight(CircleShape),
                             ) {
-                                Icon(Icons.Rounded.NorthWest, contentDescription = "Fill Query", tint = Color.White.copy(alpha = 0.52f), modifier = Modifier.size(14.dp))
+                                Icon(Icons.Rounded.NorthWest, contentDescription = uiText("เติมคำค้นหา", "Fill Query"), tint = Color.White.copy(alpha = 0.52f), modifier = Modifier.size(14.dp))
                             }
                         }
                     }

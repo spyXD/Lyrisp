@@ -141,7 +141,7 @@ fun DesktopAudioPipelineDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "Audio Pipeline",
+                    text = uiText("เส้นทางสัญญาณเสียง", "Audio Pipeline"),
                     color = Color.White,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
@@ -185,18 +185,18 @@ fun DesktopAudioPipelineDialog(
                     DesktopPipelineSection(
                         stageIndex = 0,
                         icon = Icons.AutoMirrored.Rounded.InsertDriveFile,
-                        title = "Track Info",
+                        title = uiText("ข้อมูลแทร็ก", "Track Info"),
                         columnCoordinates = columnCoordinates,
                         stageActivationProvider = stageActivation,
                         onStageIconPositioned = onStageIconPositioned,
                     ) {
-                        DesktopPipelineRow("Source", session.pipelineSourceName)
-                        DesktopPipelineRow("Format", session.pipelineSourceFormat)
-                        DesktopPipelineRow("Bit Depth", session.pipelineBitDepth)
-                        DesktopPipelineRow("Sample Rate", sourceRateText)
-                        DesktopPipelineRow("Bitrate", bitrateText)
-                        DesktopPipelineRow("PCM Data Rate", pcmRateText)
-                        DesktopPipelineRow("Channels", session.pipelineChannels)
+                        DesktopPipelineRow(uiText("แหล่งที่มา", "Source"), session.pipelineSourceName)
+                        DesktopPipelineRow(uiText("รูปแบบ", "Format"), session.pipelineSourceFormat)
+                        DesktopPipelineRow(uiText("ความละเอียดบิต", "Bit Depth"), session.pipelineBitDepth)
+                        DesktopPipelineRow(uiText("อัตราสุ่มตัวอย่าง", "Sample Rate"), sourceRateText)
+                        DesktopPipelineRow(uiText("บิตเรต", "Bitrate"), bitrateText)
+                        DesktopPipelineRow(uiText("อัตราข้อมูล PCM", "PCM Data Rate"), pcmRateText)
+                        DesktopPipelineRow(uiText("แชนเนล", "Channels"), session.pipelineChannels)
                     }
 
                     // 2. Decoder Stage
@@ -204,13 +204,13 @@ fun DesktopAudioPipelineDialog(
                     DesktopPipelineSection(
                         stageIndex = 1,
                         icon = Icons.Rounded.Memory,
-                        title = "Decoder",
+                        title = uiText("ตัวถอดรหัส", "Decoder"),
                         columnCoordinates = columnCoordinates,
                         stageActivationProvider = stageActivation,
                         onStageIconPositioned = onStageIconPositioned,
                     ) {
-                        DesktopPipelineRow("Decoder Name", session.pipelineDecoder)
-                        DesktopPipelineRow("Format", "${session.pipelinePcmFormat} / $sourceRateText")
+                        DesktopPipelineRow(uiText("ชื่อตัวถอดรหัส", "Decoder Name"), session.pipelineDecoder)
+                        DesktopPipelineRow(uiText("รูปแบบ", "Format"), "${session.pipelinePcmFormat} / $sourceRateText")
                     }
 
                     // 3. Resampler Stage
@@ -218,15 +218,15 @@ fun DesktopAudioPipelineDialog(
                     DesktopPipelineSection(
                         stageIndex = 2,
                         icon = Icons.Rounded.Tune,
-                        title = "Resampler",
+                        title = uiText("ตัวปรับอัตราตัวอย่าง (Resampler)", "Resampler"),
                         columnCoordinates = columnCoordinates,
                         stageActivationProvider = stageActivation,
                         onStageIconPositioned = onStageIconPositioned,
                     ) {
-                        DesktopPipelineRow("I/O Rate", session.pipelineResamplerIo)
-                        DesktopPipelineRow("Type", session.pipelineResamplerType)
-                        DesktopPipelineRow("Cutoff", session.pipelineResamplerCutoff)
-                        DesktopPipelineRow("Quality", session.pipelineResamplerQuality)
+                        DesktopPipelineRow(uiText("อัตราเข้า/ออก", "I/O Rate"), session.pipelineResamplerIo)
+                        DesktopPipelineRow(uiText("ประเภท", "Type"), session.pipelineResamplerType)
+                        DesktopPipelineRow(uiText("จุดตัดความถี่", "Cutoff"), session.pipelineResamplerCutoff)
+                        DesktopPipelineRow(uiText("คุณภาพ", "Quality"), session.pipelineResamplerQuality)
                     }
 
                     // 4. DSP Stage
@@ -234,20 +234,23 @@ fun DesktopAudioPipelineDialog(
                     DesktopPipelineSection(
                         stageIndex = 3,
                         icon = Icons.Rounded.GraphicEq,
-                        title = "DSP",
+                        title = uiText("ประมวลผลเสียง (DSP)", "DSP"),
                         columnCoordinates = columnCoordinates,
                         stageActivationProvider = stageActivation,
                         onStageIconPositioned = onStageIconPositioned,
                     ) {
-                        DesktopPipelineRow("PCM Format", session.pipelinePcmFormat)
-                        DesktopPipelineRow("Sample Rate", pipelineRateText(session.pipelineSampleRate))
-                        DesktopPipelineRow("Gain", session.pipelineGainDbText)
-                        DesktopPipelineRow("Measured", session.pipelineMeasuredLufsText)
-                        DesktopPipelineRow("EQ Preset", session.eqPreset)
-                        DesktopPipelineRow("Stereo Expand", "${session.pipelineStereoExpandPct}%")
-                        DesktopPipelineRow("Buffers", session.pipelineBuffersText)
-                        DesktopPipelineRow("Output API", session.pipelineOutputApi)
-                        DesktopPipelineRow("Bit-exact", if (session.pipelineBitExact) "Yes (Bit-exact)" else "No (Mixed Path)")
+                        DesktopPipelineRow(uiText("รูปแบบ PCM", "PCM Format"), session.pipelinePcmFormat)
+                        DesktopPipelineRow(uiText("อัตราสุ่มตัวอย่าง", "Sample Rate"), pipelineRateText(session.pipelineSampleRate))
+                        DesktopPipelineRow(uiText("เกน (Gain)", "Gain"), session.pipelineGainDbText)
+                        DesktopPipelineRow(uiText("ค่าที่วัดได้", "Measured"), session.pipelineMeasuredLufsText)
+                        DesktopPipelineRow(uiText("พรีเซ็ต EQ", "EQ Preset"), session.eqPreset)
+                        DesktopPipelineRow(uiText("ขยายมิติสเตอริโอ", "Stereo Expand"), "${session.pipelineStereoExpandPct}%")
+                        DesktopPipelineRow(uiText("บัฟเฟอร์", "Buffers"), session.pipelineBuffersText)
+                        DesktopPipelineRow(uiText("API เอาต์พุต", "Output API"), session.pipelineOutputApi)
+                        DesktopPipelineRow(
+                            uiText("บิตตรงต้นฉบับ", "Bit-exact"),
+                            if (session.pipelineBitExact) uiText("ใช่ (Bit-exact)", "Yes (Bit-exact)") else uiText("ไม่ (Mixed Path)", "No (Mixed Path)"),
+                        )
                     }
 
                     // 5. Output Device Stage
@@ -255,19 +258,19 @@ fun DesktopAudioPipelineDialog(
                     DesktopPipelineSection(
                         stageIndex = 4,
                         icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                        title = "Output Device",
+                        title = uiText("อุปกรณ์เอาต์พุต", "Output Device"),
                         columnCoordinates = columnCoordinates,
                         stageActivationProvider = stageActivation,
                         onStageIconPositioned = onStageIconPositioned,
                     ) {
-                        DesktopPipelineRow("Device Name", session.deviceName.ifBlank { "System Default" })
-                        DesktopPipelineRow("Route", session.pipelineRoute)
-                        DesktopPipelineRow("Transport", session.pipelineTransport)
-                        DesktopPipelineRow("Direct", session.pipelineDirectText)
-                        DesktopPipelineRow("Stream", "${session.pipelinePcmFormat} / ${pipelineRateText(session.pipelineSampleRate)}")
-                        DesktopPipelineRow("System", session.pipelineSystemText)
+                        DesktopPipelineRow(uiText("ชื่ออุปกรณ์", "Device Name"), session.deviceName.ifBlank { uiText("ค่าเริ่มต้นระบบ", "System Default") })
+                        DesktopPipelineRow(uiText("เส้นทาง", "Route"), session.pipelineRoute)
+                        DesktopPipelineRow(uiText("การส่งข้อมูล", "Transport"), session.pipelineTransport)
+                        DesktopPipelineRow(uiText("โหมดตรง (Direct)", "Direct"), session.pipelineDirectText)
+                        DesktopPipelineRow(uiText("สตรีม", "Stream"), "${session.pipelinePcmFormat} / ${pipelineRateText(session.pipelineSampleRate)}")
+                        DesktopPipelineRow(uiText("ระบบ", "System"), session.pipelineSystemText)
                         session.pipelineFallbackText?.takeIf { it.isNotBlank() }?.let { fb ->
-                            DesktopPipelineRow("Fallback", fb)
+                            DesktopPipelineRow(uiText("สำรอง (Fallback)", "Fallback"), fb)
                         }
                     }
                 }

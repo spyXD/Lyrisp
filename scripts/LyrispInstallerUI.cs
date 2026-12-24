@@ -118,6 +118,7 @@ namespace ZennithInstaller
         private ProgressBar _progressBar;
         private TextBlock _progressText;
         private TextBlock _progressSubText;
+        private TextBox _detailLogBox;
         private TextBox _dirBox;
         private Process _activeChildProc;
         private volatile bool _cancelRequested = false;
@@ -210,6 +211,7 @@ namespace ZennithInstaller
                         bmp.StreamSource = stream;
                         bmp.EndInit();
                         bmp.Freeze();
+                        try { this.Icon = bmp; } catch { }
                         logoElement = new Image
                         {
                             Source = bmp,
@@ -220,13 +222,13 @@ namespace ZennithInstaller
                     }
                     else
                     {
-                        logoElement = new TextBlock { Text = "Z", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                        logoElement = new TextBlock { Text = "L", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                     }
                 }
             }
             catch
             {
-                logoElement = new TextBlock { Text = "Z", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                logoElement = new TextBlock { Text = "L", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             }
             var logoPill = new Border
             {
@@ -327,10 +329,7 @@ namespace ZennithInstaller
 
         private void RenderStep()
         {
-            string edLabel = _edition == "unified"
-                ? "Windows Setup · v0.1"
-                : (_edition == "deluxe" ? "Deluxe Edition · v0.1" : "Standard Edition · v0.1");
-            _lblBadge.Text = edLabel;
+            _lblBadge.Text = "Windows Setup · v0.1";
             _btnCancel.Content = T("ยกเลิก", "Cancel");
             _btnBack.Content = T("ย้อนกลับ", "Back");
 
@@ -531,8 +530,8 @@ namespace ZennithInstaller
                 Foreground = new SolidColorBrush(Color.FromRgb(3, 105, 161)),
                 FontSize = 13.5,
                 Margin = new Thickness(0, 0, 0, 10),
-                Content = T("Deluxe Audio AI (Demucs v4 + CUE-DETR — โหลดเพิ่ม ~3.8 GB จาก PyTorch/PyPI ต่อหลังแตกไฟล์ทันที, แนะนำ RAM 16 GB / GPU > 4 GB)",
-                            "Deluxe Audio AI (Demucs v4 + CUE-DETR — ~3.8 GB official PyTorch/PyPI download right after extraction; 16 GB RAM / 4 GB+ VRAM rec.)")
+                Content = T("DJ Smart Mix (AI 4-Stem Demucs v4 + CUE-DETR — โหลดเพิ่ม ~3.8 GB หลังแตกไฟล์เสร็จ; แนะนำ RAM 16 GB / GPU > 4 GB)",
+                            "DJ Smart Mix (AI 4-Stem Demucs v4 + CUE-DETR — ~3.8 GB download right after extraction; 16 GB RAM / 4 GB+ VRAM rec.)")
             };
             deluxeChk.Checked += (s, e) => _installDeluxe = true;
             deluxeChk.Unchecked += (s, e) => _installDeluxe = false;
@@ -626,12 +625,52 @@ namespace ZennithInstaller
             {
                 Text = "",
                 Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)), FontSize = 12,
-                Margin = new Thickness(0, 10, 0, 0)
+                Margin = new Thickness(0, 10, 0, 8)
+            };
+            _detailLogBox = new TextBox
+            {
+                IsReadOnly = true,
+                Height = 96,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                Background = new SolidColorBrush(Color.FromArgb(200, 241, 245, 249)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
+                BorderThickness = new Thickness(1),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                TextWrapping = TextWrapping.NoWrap,
+                Padding = new Thickness(8, 6, 8, 6)
+            };
+            var detailExpander = new Expander
+            {
+                Header = T("คลิกเพื่อดูรายละเอียดการทำงาน", "Click to view installation details"),
+                Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+                FontSize = 12,
+                IsExpanded = false,
+                Content = _detailLogBox,
+                Margin = new Thickness(0, 4, 0, 0)
             };
             stack.Children.Add(_progressText);
             stack.Children.Add(_progressBar);
             stack.Children.Add(_progressSubText);
+            stack.Children.Add(detailExpander);
             return stack;
+        }
+
+        private void AppendInstallLog(string line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_detailLogBox == null) return;
+                if (_detailLogBox.Text.Length > 12000)
+                {
+                    _detailLogBox.Text = _detailLogBox.Text.Substring(_detailLogBox.Text.Length - 6000);
+                }
+                _detailLogBox.AppendText(line + Environment.NewLine);
+                _detailLogBox.ScrollToEnd();
+            }));
         }
 
         private UIElement BuildStepFinish()
@@ -660,8 +699,8 @@ namespace ZennithInstaller
             {
                 if (_launchAfter)
                 {
-                    string exe = System.IO.Path.Combine(_installDir, "Lyrisp.exe");
-                    if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = _installDir, UseShellExecute = true });
+                    string exe = ResolveAppExe(_installDir);
+                    if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = System.IO.Path.GetDirectoryName(exe), UseShellExecute = true });
                 }
                 Close();
                 return;
@@ -678,10 +717,11 @@ namespace ZennithInstaller
                 {
                     Directory.CreateDirectory(_installDir);
                     double extractStart = 8.0;
-                    double extractSpan = _installDeluxe ? 27.0 : 82.0; // Deluxe: 8->35% extract, 35->96% AI download; Standard: 8->90%
+                    double extractSpan = 88.0; // Extract cleanly 8% -> 96%, then DJ Smart Mix gets its own 0% -> 100% phase
                     if (!string.IsNullOrEmpty(_payloadZip) && File.Exists(_payloadZip))
                     {
                         Dispatcher.Invoke(() => { _progressBar.Value = extractStart; _progressText.Text = T("กำลังแตกไฟล์ Lyrisp...", "Extracting Lyrisp files..."); _progressSubText.Text = ""; });
+                        AppendInstallLog(T("เริ่มแตกไฟล์ Lyrisp...", "Extracting Lyrisp archive..."));
                         string baseDir = System.IO.Path.GetFullPath(_installDir).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
                         using (var archive = ZipFile.OpenRead(_payloadZip))
                         {
@@ -706,11 +746,13 @@ namespace ZennithInstaller
                                 {
                                     double pct = extractStart + (done * extractSpan / total);
                                     int doneCopy = done;
+                                    string entryName = entry.FullName;
                                     Dispatcher.Invoke(() =>
                                     {
                                         _progressBar.Value = pct;
                                         _progressSubText.Text = T("แตกไฟล์ ", "Extracted ") + doneCopy + " / " + total;
                                     });
+                                    AppendInstallLog(T("แตกไฟล์: ", "Extract: ") + entryName);
                                 }
                             }
                         }
@@ -761,11 +803,12 @@ namespace ZennithInstaller
 
                     if (_createShortcut)
                     {
-                        string exe = System.IO.Path.Combine(_installDir, "Lyrisp.exe");
+                        string exe = ResolveAppExe(_installDir);
+                        string workDir = System.IO.Path.GetDirectoryName(exe);
                         string desktopLnk = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Lyrisp.lnk");
-                        CreateShortcut(desktopLnk, exe, _installDir);
+                        CreateShortcut(desktopLnk, exe, workDir);
                         string startMenuLnk = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Lyrisp.lnk");
-                        CreateShortcut(startMenuLnk, exe, _installDir);
+                        CreateShortcut(startMenuLnk, exe, workDir);
                     }
 
                     string uninstallExe = System.IO.Path.Combine(_installDir, "Uninstall.exe");
@@ -858,6 +901,8 @@ namespace ZennithInstaller
                 RedirectStandardError = true
             };
             psi.EnvironmentVariables["PIP_CACHE_DIR"] = dlCacheDir;
+            psi.EnvironmentVariables["TMP"] = dlCacheDir;
+            psi.EnvironmentVariables["TEMP"] = dlCacheDir;
             psi.EnvironmentVariables["PYTHONUNBUFFERED"] = "1";
 
             using (var proc = Process.Start(psi))
@@ -876,10 +921,12 @@ namespace ZennithInstaller
                         if (slash >= 0 && slash + 1 < rest.Length) rest = rest.Substring(slash + 1);
                         currentPkg = rest;
                         installingPhase = false;
+                        AppendInstallLog(T("กำลังโหลดลงเครื่อง: ", "Downloading: ") + rest);
                     }
                     else if (line.StartsWith("Installing collected packages", StringComparison.OrdinalIgnoreCase))
                     {
                         installingPhase = true;
+                        AppendInstallLog(T("กำลังติดตั้งแพ็กเกจ DJ Smart Mix...", "Installing DJ Smart Mix packages..."));
                     }
                 };
                 proc.ErrorDataReceived += (s, ev) => { };
@@ -952,6 +999,124 @@ namespace ZennithInstaller
             }
         }
 
+        internal static bool DirHasContent(string path)
+        {
+            try
+            {
+                if (!Directory.Exists(path)) return false;
+                using (var e = Directory.EnumerateFileSystemEntries(path).GetEnumerator())
+                {
+                    return e.MoveNext();
+                }
+            }
+            catch { return false; }
+        }
+
+        private bool TryDownloadGitHubPack(string engineDir, string dlCacheDir)
+        {
+            string baseUrl = "https://github.com/spyXD/Lyrisp/releases/download/dj-smart-mix-v1";
+            string siteDir = System.IO.Path.Combine(engineDir, "python", "Lib", "site-packages");
+            var parts = new[]
+            {
+                new { Name = "dj-smart-mix-win-part1.zip", Target = siteDir, Start = 2.0, End = 35.0 },
+                new { Name = "dj-smart-mix-win-part2.zip", Target = siteDir, Start = 35.0, End = 68.0 },
+                new { Name = "dj-smart-mix-win-part3.zip", Target = engineDir, Start = 68.0, End = 96.0 }
+            };
+            try
+            {
+                System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
+                for (int idx = 0; idx < parts.Length; idx++)
+                {
+                    var part = parts[idx];
+                    string url = baseUrl + "/" + part.Name;
+                    AppendInstallLog(T("กำลังเชื่อมต่อแพ็กเกจเร็วจาก GitHub: ", "Connecting to GitHub release pack: ") + part.Name);
+                    var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
+                    req.AllowAutoRedirect = true;
+                    req.Timeout = 20000;
+                    using (var resp = (System.Net.HttpWebResponse)req.GetResponse())
+                    using (var stream = resp.GetResponseStream())
+                    {
+                        long totalBytes = resp.ContentLength;
+                        string zipPath = System.IO.Path.Combine(dlCacheDir, part.Name);
+                        byte[] buf = new byte[262144];
+                        long downloaded = 0;
+                        var sw = Stopwatch.StartNew();
+                        double prevT = 0.0;
+                        long prevB = 0;
+                        double emaSpeed = 0.0;
+                        double dlSpan = (part.End - part.Start) * 0.80;
+                        using (var fs = File.Create(zipPath))
+                        {
+                            int read;
+                            while ((read = stream.Read(buf, 0, buf.Length)) > 0)
+                            {
+                                if (_cancelRequested) return false;
+                                fs.Write(buf, 0, read);
+                                downloaded += read;
+                                double nowT = sw.Elapsed.TotalSeconds;
+                                double dt = nowT - prevT;
+                                if (dt >= 0.35)
+                                {
+                                    double inst = (downloaded - prevB) / dt;
+                                    emaSpeed = emaSpeed <= 0.1 ? inst : (emaSpeed * 0.65 + inst * 0.35);
+                                    prevB = downloaded;
+                                    prevT = nowT;
+                                    double ratio = totalBytes > 0 ? Math.Min(1.0, (double)downloaded / totalBytes) : 0.5;
+                                    double pct = part.Start + dlSpan * ratio;
+                                    double remB = totalBytes > 0 ? Math.Max(0.0, totalBytes - downloaded) : 0.0;
+                                    string etaStr = (totalBytes > 0 && emaSpeed > 1024.0) ? FormatEta(remB / emaSpeed) : T("กำลังคำนวณเวลา...", "Calculating ETA...");
+                                    string spdStr = FormatSpeed(emaSpeed);
+                                    string mbTxt = totalBytes > 0
+                                        ? string.Format("{0:0} / {1:0} MB  ·  {2}  ·  {3}", downloaded / 1048576.0, totalBytes / 1048576.0, spdStr, etaStr)
+                                        : string.Format("{0:0} MB  ·  {1}", downloaded / 1048576.0, spdStr);
+                                    int pNum = idx + 1;
+                                    Dispatcher.Invoke(() =>
+                                    {
+                                        _progressBar.Value = pct;
+                                        _progressText.Text = T("กำลังโหลด DJ Smart Mix (" + pNum + "/3)...", "Downloading DJ Smart Mix (" + pNum + "/3)...");
+                                        _progressSubText.Text = mbTxt;
+                                    });
+                                }
+                            }
+                        }
+                        int pDoneNum = idx + 1;
+                        Dispatcher.Invoke(() =>
+                        {
+                            _progressBar.Value = part.Start + dlSpan;
+                            _progressText.Text = T("กำลังแตกไฟล์ DJ Smart Mix (" + pDoneNum + "/3)...", "Extracting DJ Smart Mix (" + pDoneNum + "/3)...");
+                            _progressSubText.Text = T("โปรดรอสักครู่...", "Please wait...");
+                        });
+                        AppendInstallLog(T("กำลังแตกไฟล์: ", "Extracting: ") + part.Name);
+                        Directory.CreateDirectory(part.Target);
+                        using (var archive = ZipFile.OpenRead(zipPath))
+                        {
+                            foreach (var entry in archive.Entries)
+                            {
+                                if (_cancelRequested) return false;
+                                string destPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(part.Target, entry.FullName));
+                                if (string.IsNullOrEmpty(entry.Name))
+                                {
+                                    Directory.CreateDirectory(destPath);
+                                }
+                                else
+                                {
+                                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destPath));
+                                    entry.ExtractToFile(destPath, true);
+                                }
+                            }
+                        }
+                        try { File.Delete(zipPath); } catch { }
+                    }
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AppendInstallLog(T("ยังไม่พบแพ็กเกจบน GitHub (" + ex.Message + ") — สลับไปโหลดผ่าน pip...", "GitHub pack unavailable (" + ex.Message + ") — falling back to pip..."));
+                return false;
+            }
+        }
+
         private bool InstallDeluxeAiSync(string engineDir)
         {
             string pyExe = System.IO.Path.Combine(engineDir, "python", "python.exe");
@@ -963,59 +1128,134 @@ namespace ZennithInstaller
                 if (Directory.Exists(dlCacheDir)) Directory.Delete(dlCacheDir, true);
                 Directory.CreateDirectory(dlCacheDir);
 
-                // Phase 1: PyTorch + torchaudio (~2.9 GB)
-                bool okTorch = RunPipWithLiveProgress(
-                    pyExe, engineDir,
-                    "-m pip install --no-warn-script-location torch torchaudio --index-url https://download.pytorch.org/whl/cu124",
-                    dlCacheDir, 35.0, 76.0, 3800.0, 0L,
-                    "กำลังดาวน์โหลด Deluxe Audio AI (PyTorch)", "Downloading Deluxe Audio AI (PyTorch)");
-                if (!okTorch || _cancelRequested) return false;
-
-                long afterTorchBytes = GetDirBytes(dlCacheDir);
-
-                // Phase 2: Demucs v4 + CUE-DETR dependencies
-                string reqPath = System.IO.Path.Combine(engineDir, "requirements.txt");
-                if (File.Exists(reqPath))
+                // Check if PyTorch + Demucs are already installed in this Python environment
+                bool pipAlreadyInstalled = false;
+                Dispatcher.Invoke(() =>
                 {
-                    bool okReq = RunPipWithLiveProgress(
-                        pyExe, engineDir,
-                        "-m pip install --no-warn-script-location -r \"" + reqPath + "\"",
-                        dlCacheDir, 76.0, 91.0, 3800.0, afterTorchBytes,
-                        "กำลังดาวน์โหลด Demucs v4 & CUE-DETR", "Downloading Demucs v4 & CUE-DETR");
-                    if (!okReq || _cancelRequested) return false;
+                    _lblTitle.Text = T("กำลังโหลด DJ Smart Mix ลงเครื่อง", "Downloading DJ Smart Mix");
+                    _lblSubtitle.Text = T(
+                        "โปรดรอสักครู่ ระบบกำลังดาวน์โหลดและเตรียมโมเดล AI แยกเสียง 4 สเตมลงเครื่องของคุณ",
+                        "Please wait while DJ Smart Mix AI stem models are downloaded to your PC.");
+                    _progressBar.Value = 0.0;
+                    _progressText.Text = T("กำลังตรวจสอบสภาพแวดล้อม DJ Smart Mix...", "Checking existing DJ Smart Mix environment...");
+                    _progressSubText.Text = T("กำลังตรวจสอบ PyTorch และ Demucs ในเครื่อง...", "Checking for installed PyTorch & Demucs...");
+                });
+                AppendInstallLog(T("=== เริ่มขั้นตอนดาวน์โหลด DJ Smart Mix ===", "=== Starting DJ Smart Mix Download ==="));
+                try
+                {
+                    var chkPsi = new ProcessStartInfo(pyExe, "-c \"import torch, demucs\"")
+                    {
+                        WorkingDirectory = engineDir,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    };
+                    using (var chkProc = Process.Start(chkPsi))
+                    {
+                        _activeChildProc = chkProc;
+                        while (!chkProc.WaitForExit(200))
+                        {
+                            if (_cancelRequested) { KillActiveChild(); return false; }
+                        }
+                        _activeChildProc = null;
+                        pipAlreadyInstalled = (chkProc.ExitCode == 0);
+                    }
                 }
+                catch { pipAlreadyInstalled = false; }
 
-                // Phase 3: Pre-fetch Demucs & CUE-DETR model weights if bundle_models.py exists
-                string bundlePy = System.IO.Path.Combine(engineDir, "bundle_models.py");
-                if (File.Exists(bundlePy) && !_cancelRequested)
+                if (pipAlreadyInstalled)
                 {
                     Dispatcher.Invoke(() =>
                     {
-                        _progressBar.Value = 93.0;
-                        _progressText.Text = T("กำลังดาวน์โหลดโมเดล Demucs & CUE-DETR...", "Downloading Demucs & CUE-DETR model weights...");
-                        _progressSubText.Text = T("กำลังเตรียมโมเดล AI แยก 4 สเตม...", "Preparing 4-stem AI weights...");
+                        _progressBar.Value = 91.0;
+                        _progressText.Text = T("พบ PyTorch และ Demucs ในเครื่องแล้ว — ข้ามการดาวน์โหลดแพ็กเกจ", "PyTorch & Demucs already installed — skipping package download");
+                        _progressSubText.Text = T("กำลังตรวจสอบโมเดล AI...", "Checking AI model weights...");
                     });
-                    try
+                }
+                else
+                {
+                    bool fastOk = TryDownloadGitHubPack(engineDir, dlCacheDir);
+                    if (!fastOk)
                     {
-                        var psi = new ProcessStartInfo(pyExe, "\"" + bundlePy + "\"")
+                        if (_cancelRequested) return false;
+                        // Fallback: PyTorch + torchaudio via pip (~2.9 GB, cu128 supports RTX 20/30/40/50 series)
+                        bool okTorch = RunPipWithLiveProgress(
+                            pyExe, engineDir,
+                            "-m pip install --break-system-packages --no-warn-script-location torch torchaudio --index-url https://download.pytorch.org/whl/cu128",
+                            dlCacheDir, 0.0, 76.0, 3800.0, 0L,
+                            "กำลังโหลด DJ Smart Mix (PyTorch)", "Downloading DJ Smart Mix (PyTorch)");
+                        if (!okTorch || _cancelRequested) return false;
+
+                        long afterTorchBytes = GetDirBytes(dlCacheDir);
+
+                        // Phase 2: Demucs v4 + CUE-DETR dependencies
+                        string reqPath = System.IO.Path.Combine(engineDir, "requirements.txt");
+                        if (File.Exists(reqPath))
                         {
-                            WorkingDirectory = engineDir,
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        };
-                        using (var p = Process.Start(psi))
-                        {
-                            _activeChildProc = p;
-                            while (!p.WaitForExit(350))
-                            {
-                                if (_cancelRequested) { KillActiveChild(); return false; }
-                            }
-                            _activeChildProc = null;
+                            bool okReq = RunPipWithLiveProgress(
+                                pyExe, engineDir,
+                                "-m pip install --break-system-packages --no-warn-script-location -r \"" + reqPath + "\"",
+                                dlCacheDir, 76.0, 91.0, 3800.0, afterTorchBytes,
+                                "กำลังโหลด DJ Smart Mix (Demucs v4 & CUE-DETR)", "Downloading DJ Smart Mix (Demucs v4 & CUE-DETR)");
+                            if (!okReq || _cancelRequested) return false;
                         }
                     }
-                    catch { }
+                    else
+                    {
+                        // Fast pack already contains models + site-packages!
+                        Dispatcher.Invoke(() => { _progressBar.Value = 98.0; });
+                        return true;
+                    }
                 }
-                Dispatcher.Invoke(() => { _progressBar.Value = 96.0; });
+
+                // Phase 3: Pre-fetch Demucs & CUE-DETR model weights if bundle_models.py exists and not already cached
+                string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string torchCheckpoints = System.IO.Path.Combine(userProfile, ".cache", "torch", "hub", "checkpoints");
+                string hfHubCache = System.IO.Path.Combine(userProfile, ".cache", "huggingface", "hub");
+                string engineModelsDir = System.IO.Path.Combine(engineDir, "models");
+                bool modelsAlreadyCached = DirHasContent(torchCheckpoints) || DirHasContent(hfHubCache) || DirHasContent(engineModelsDir);
+
+                if (modelsAlreadyCached)
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        _progressBar.Value = 96.0;
+                        _progressText.Text = T("พบโมเดล AI ในเครื่องแล้ว — ข้ามการดาวน์โหลดโมเดล", "AI model weights already cached — skipping model download");
+                        _progressSubText.Text = T("พร้อมใช้งาน Deluxe Audio AI", "Deluxe Audio AI ready");
+                    });
+                }
+                else
+                {
+                    string bundlePy = System.IO.Path.Combine(engineDir, "bundle_models.py");
+                    if (File.Exists(bundlePy) && !_cancelRequested)
+                    {
+                        Dispatcher.Invoke(() =>
+                        {
+                            _progressBar.Value = 93.0;
+                            _progressText.Text = T("กำลังดาวน์โหลดโมเดล Demucs & CUE-DETR...", "Downloading Demucs & CUE-DETR model weights...");
+                            _progressSubText.Text = T("กำลังเตรียมโมเดล AI แยก 4 สเตม...", "Preparing 4-stem AI weights...");
+                        });
+                        try
+                        {
+                            var psi = new ProcessStartInfo(pyExe, "\"" + bundlePy + "\"")
+                            {
+                                WorkingDirectory = engineDir,
+                                UseShellExecute = false,
+                                CreateNoWindow = true
+                            };
+                            using (var p = Process.Start(psi))
+                            {
+                                _activeChildProc = p;
+                                while (!p.WaitForExit(350))
+                                {
+                                    if (_cancelRequested) { KillActiveChild(); return false; }
+                                }
+                                _activeChildProc = null;
+                            }
+                        }
+                        catch { }
+                    }
+                    Dispatcher.Invoke(() => { _progressBar.Value = 96.0; });
+                }
                 return true;
             }
             catch (Exception ex)
@@ -1062,12 +1302,21 @@ namespace ZennithInstaller
             }
         }
 
+        internal static string ResolveAppExe(string baseDir)
+        {
+            string nested = System.IO.Path.Combine(baseDir, "Lyrisp", "Lyrisp.exe");
+            if (File.Exists(nested)) return nested;
+            string flat = System.IO.Path.Combine(baseDir, "Lyrisp.exe");
+            if (File.Exists(flat)) return flat;
+            return nested;
+        }
+
         private void RegisterUninstall(string uninstallExe)
         {
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Lyrisp"))
             {
                 if (key == null) return;
-                string mainExe = System.IO.Path.Combine(_installDir, "Lyrisp.exe");
+                string mainExe = ResolveAppExe(_installDir);
                 key.SetValue("DisplayName", "Lyrisp");
                 key.SetValue("DisplayVersion", "0.1");
                 key.SetValue("Publisher", "Lyrisp Audio");
@@ -1185,8 +1434,10 @@ namespace ZennithInstaller
                 if (string.Equals(fullTarget, norm, StringComparison.OrdinalIgnoreCase)) return false;
             }
 
-            // Must genuinely contain Zennith binaries before deleting anything
-            bool hasAppExe = File.Exists(System.IO.Path.Combine(fullTarget, "Lyrisp.exe")) || File.Exists(System.IO.Path.Combine(fullTarget, "Zennith.exe"));
+            // Must genuinely contain Lyrisp binaries before deleting anything
+            bool hasAppExe = File.Exists(System.IO.Path.Combine(fullTarget, "Lyrisp", "Lyrisp.exe")) ||
+                             File.Exists(System.IO.Path.Combine(fullTarget, "Lyrisp.exe")) ||
+                             File.Exists(System.IO.Path.Combine(fullTarget, "Zennith.exe"));
             bool hasEngine = File.Exists(System.IO.Path.Combine(fullTarget, "pc-audio-engine", "engine.py"));
             return hasAppExe || hasEngine;
         }
@@ -1204,12 +1455,106 @@ namespace ZennithInstaller
                 return;
             }
 
-            var res = MessageBox.Show(
-                "ต้องการถอนการติดตั้ง Lyrisp ออกจากเครื่องหรือไม่?\n" + fullTarget + "\n(Uninstall Lyrisp from this PC?)",
-                "Lyrisp Uninstall",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-            if (res != MessageBoxResult.Yes) return;
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string torchCache = System.IO.Path.Combine(userProfile, ".cache", "torch");
+            string hfCache = System.IO.Path.Combine(userProfile, ".cache", "huggingface");
+            string engineModels = System.IO.Path.Combine(fullTarget, "pc-audio-engine", "models");
+            string embeddedPy = System.IO.Path.Combine(fullTarget, "pc-audio-engine", "python");
+            bool hasAiCaches = InstallerWindow.DirHasContent(torchCache) || InstallerWindow.DirHasContent(hfCache) || InstallerWindow.DirHasContent(engineModels) || InstallerWindow.DirHasContent(embeddedPy);
+
+            bool isThai = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("th", StringComparison.OrdinalIgnoreCase);
+            bool deleteAll = false;
+            bool confirmed = false;
+
+            var dlg = new Window
+            {
+                Title = "Lyrisp Uninstall",
+                Width = 480,
+                Height = 310,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                ResizeMode = ResizeMode.NoResize,
+                Background = new SolidColorBrush(Color.FromRgb(24, 24, 32)),
+                Foreground = Brushes.White
+            };
+            var root = new StackPanel { Margin = new Thickness(22) };
+            root.Children.Add(new TextBlock
+            {
+                Text = isThai ? "ถอนการติดตั้ง Lyrisp" : "Uninstall Lyrisp",
+                FontSize = 18,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White,
+                Margin = new Thickness(0, 0, 0, 6)
+            });
+            root.Children.Add(new TextBlock
+            {
+                Text = fullTarget,
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(Color.FromRgb(160, 160, 175)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 0, 0, 14)
+            });
+
+            var rbAppOnly = new RadioButton
+            {
+                IsChecked = true,
+                GroupName = "UninstallMode",
+                Foreground = Brushes.White,
+                FontSize = 13,
+                Margin = new Thickness(0, 0, 0, 10),
+                Content = isThai
+                    ? "ลบเฉพาะตัวแอปเพลง Lyrisp (เก็บ Python, DJ Smart Mix และ LLM ไว้)"
+                    : "Uninstall app only (keep Python, DJ Smart Mix & LLM caches)"
+            };
+            var rbDeleteAll = new RadioButton
+            {
+                IsChecked = false,
+                GroupName = "UninstallMode",
+                Foreground = new SolidColorBrush(Color.FromRgb(252, 165, 165)),
+                FontSize = 13,
+                Margin = new Thickness(0, 0, 0, 18),
+                IsEnabled = hasAiCaches || Directory.Exists(fullTarget),
+                Content = isThai
+                    ? "ลบทั้งหมด (ตัวแอปเพลง + Python + โมเดล DJ Smart Mix ~3.8 GB)"
+                    : "Delete all (App + Python + DJ Smart Mix AI models ~3.8 GB)"
+            };
+            root.Children.Add(rbAppOnly);
+            root.Children.Add(rbDeleteAll);
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var cancelBtn = new Button
+            {
+                Content = isThai ? "ยกเลิก" : "Cancel",
+                Width = 96,
+                Height = 34,
+                Margin = new Thickness(0, 0, 10, 0),
+                Background = new SolidColorBrush(Color.FromRgb(55, 55, 68)),
+                Foreground = Brushes.White,
+                BorderThickness = new Thickness(0)
+            };
+            cancelBtn.Click += (s, e) => { confirmed = false; dlg.Close(); };
+            var uninstBtn = new Button
+            {
+                Content = isThai ? "ถอนการติดตั้ง" : "Uninstall",
+                Width = 128,
+                Height = 34,
+                Background = new SolidColorBrush(Color.FromRgb(250, 36, 60)),
+                Foreground = Brushes.White,
+                FontWeight = FontWeights.Bold,
+                BorderThickness = new Thickness(0)
+            };
+            uninstBtn.Click += (s, e) =>
+            {
+                deleteAll = (rbDeleteAll.IsChecked == true);
+                confirmed = true;
+                dlg.Close();
+            };
+            btnRow.Children.Add(cancelBtn);
+            btnRow.Children.Add(uninstBtn);
+            root.Children.Add(btnRow);
+            dlg.Content = root;
+            dlg.ShowDialog();
+            if (!confirmed) return;
+            bool removeAiModels = deleteAll;
 
             try
             {
@@ -1242,12 +1587,31 @@ namespace ZennithInstaller
             }
             catch { }
 
-            Process.Start(new ProcessStartInfo("cmd.exe", "/c timeout /t 2 /nobreak >nul & rmdir /s /q \"" + fullTarget + "\"")
+            if (removeAiModels)
             {
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                WindowStyle = ProcessWindowStyle.Hidden
-            });
+                try { if (Directory.Exists(torchCache)) Directory.Delete(torchCache, true); } catch { }
+                try { if (Directory.Exists(hfCache)) Directory.Delete(hfCache, true); } catch { }
+                try { if (Directory.Exists(engineModels)) Directory.Delete(engineModels, true); } catch { }
+                Process.Start(new ProcessStartInfo("cmd.exe", "/c timeout /t 2 /nobreak >nul & rmdir /s /q \"" + fullTarget + "\"")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                });
+            }
+            else
+            {
+                // App-only uninstall: remove app binaries/launcher/scripts, preserve pc-audio-engine\python & AI model caches!
+                string appBinDir = System.IO.Path.Combine(fullTarget, "Lyrisp");
+                string launcherBat = System.IO.Path.Combine(fullTarget, "run_lyrisp_pc.bat");
+                string cmdCleanup = "/c timeout /t 2 /nobreak >nul & rmdir /s /q \"" + appBinDir + "\" & del /f /q \"" + launcherBat + "\"";
+                Process.Start(new ProcessStartInfo("cmd.exe", cmdCleanup)
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                });
+            }
             MessageBox.Show("ถอนการติดตั้ง Lyrisp เรียบร้อยแล้ว (Lyrisp uninstalled).", "Lyrisp Uninstall", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }

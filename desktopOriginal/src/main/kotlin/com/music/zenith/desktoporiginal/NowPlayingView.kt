@@ -94,7 +94,9 @@ import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.hazeSource
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.sin
 
 /**
  * Full-screen Apple Music Now Playing Experience for Desktop PC:
@@ -183,13 +185,14 @@ fun NowPlayingView(
                 }
             },
     ) {
-        // 1. Lightweight Ambient-Light Color-Blend Backdrop (isolated from positionSec so progress ticks NEVER recompose blur/backdrop!)
+        // 1. Ambient-Light Color-Blend Backdrop (smooth motion & bass-reactive glow when enabled; strictly static when OFF!)
         NowPlayingBackdrop(
             bgArtUrl = bgArtUrl,
             isKaraoke = session.karaokeMode,
             isSplit = isSplit,
             isMixing = session.isMixing,
             mixProgressProvider = { session.mixProgress },
+            bassLevelProvider = { session.bassLevel },
             isPlaying = session.isPlaying,
             hazeState = session.playerHaze,
         )
@@ -555,7 +558,7 @@ fun NowPlayingView(
                                     pendingMixTitle = session.pendingPlayIdx?.takeIf { it != session.currentIndex }?.let { session.queue.getOrNull(it)?.song?.title },
                                     mixProgress = session.mixProgress,
                                     spatialEnabled = session.spatialEnabled,
-                                    spatialLayout = session.spatialLayout,
+                                    spatialLayout = formatSpatialBadge(session.spatialLayout, session.spatialEffectiveLayout),
                                     audioQuality = session.audioQuality.label,
                                     stemsReady = active.stemsReady,
                                     playable = active.playable,
@@ -563,7 +566,12 @@ fun NowPlayingView(
                                     singExpanded = session.showSingSlider,
                                     onClick = {
                                         session.closeOverlays()
-                                        session.showPipelineDialog = true
+                                        if (session.spatialEnabled) {
+                                            session.settingsScrollTarget = "surround"
+                                            session.showSettingsDialog = true
+                                        } else {
+                                            session.showPipelineDialog = true
+                                        }
                                     },
                                 )
                             },
@@ -742,56 +750,98 @@ fun NowPlayingView(
                                     }
                                 }
                             }
-                            QueueTabTogglePill(
-                                showHistory = showHistoryTab,
-                                upNextCount = session.queue.size.coerceAtMost(10),
-                                historyCount = session.history.size,
-                                hazeState = session.playerHaze,
-                                onSelect = { showHistoryTab = it },
-                                modifier = Modifier.padding(bottom = 12.dp),
-                            )
-                            if (!showHistoryTab) {
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    itemsIndexed(session.queue, key = { _, q -> q.id }) { idx, item ->
-                                        ReorderableQueueRow(
-                                            item = item,
-                                            index = idx,
-                                            currentIndex = session.currentIndex,
-                                            queueSize = session.queue.size,
-                                            artSize = 44.dp,
-                                            showStemsTag = true,
-                                            onPlayIdx = onPlayQueueIdx,
-                                            onMove = onMoveQueueItem,
-                                            onMoreClick = { session.openSongMenu(item.song) },
+                            // Unified Scrollable View: History above (scroll up) + Non-Destructive 20-Track Playlist below (scroll down)
+                            val historyChronological = remember(session.history.size, session.history.firstOrNull()?.id) {
+                                session.history.reversed()
+                            }
+                            val unifiedListState = androidx.compose.foundation.lazy.rememberLazyListState()
+                            LaunchedEffect(session.rightMode) {
+                                if (session.rightMode == PlayerRightMode.QUEUE) {
+                                    val playlistStartIdx = if (historyChronological.isNotEmpty()) historyChronological.size + 1 else 0
+                                    val targetScroll = (playlistStartIdx + session.currentIndex.coerceAtLeast(0))
+                                        .coerceIn(0, (playlistStartIdx + session.queue.size).coerceAtLeast(0))
+                                    unifiedListState.scrollToItem(targetScroll)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = uiText(
+                                        "ประวัติ (${session.history.size}) · เพลงในเพลย์ลิสต์ (${session.queue.size})",
+                                        "History (${session.history.size}) · Playlist (${session.queue.size})",
+                                    ),
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            LazyColumn(
+                                state = unifiedListState,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (historyChronological.isNotEmpty()) {
+                                    item(key = "history_section_header") {
+                                        Text(
+                                            text = uiText("ประวัติที่เล่นแล้ว (History)", "Played History"),
+                                            color = Color.White.copy(alpha = 0.52f),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
                                         )
-                                        HorizontalDivider(color = Color(0x16FFFFFF))
                                     }
-                                }
-                            } else if (session.history.isEmpty()) {
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("No recently played tracks yet", color = Color.White.copy(alpha = 0.55f), fontSize = 14.sp)
-                                }
-                            } else {
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    itemsIndexed(session.history, key = { idx, q -> "hist_${q.id}_$idx" }) { _, item ->
+                                    itemsIndexed(historyChronological, key = { idx, q -> "hist_${q.id}_$idx" }) { _, item ->
                                         QueueHistoryRow(
                                             item = item,
                                             artSize = 44.dp,
                                             onClick = {
-                                                val insertIdx = (session.currentIndex + 1).coerceIn(0, session.queue.size)
-                                                session.queue.add(
-                                                    insertIdx,
-                                                    QueueItem(
-                                                        id = "${item.song.videoId}_${System.nanoTime()}",
-                                                        song = item.song,
-                                                        bpm = item.bpm,
-                                                    ),
-                                                )
-                                                onPlayQueueIdx(insertIdx)
+                                                val existingIdx = session.queue.indexOfFirst { it.id == item.id || it.song.videoId == item.song.videoId }
+                                                if (existingIdx >= 0) {
+                                                    onPlayQueueIdx(existingIdx)
+                                                } else {
+                                                    val insertIdx = (session.currentIndex + 1).coerceIn(0, session.queue.size)
+                                                    session.queue.add(
+                                                        insertIdx,
+                                                        QueueItem(
+                                                            id = "${item.song.videoId}_${System.nanoTime()}",
+                                                            song = item.song,
+                                                            bpm = item.bpm,
+                                                            energy = item.energy,
+                                                            valence = item.valence,
+                                                            keyIdx = item.keyIdx,
+                                                        ),
+                                                    )
+                                                    onPlayQueueIdx(insertIdx)
+                                                }
                                             },
                                         )
                                         HorizontalDivider(color = Color(0x16FFFFFF))
                                     }
+                                }
+                                item(key = "playlist_section_header") {
+                                    Text(
+                                        text = uiText("เพลย์ลิสต์ (Playlist)", "Playlist"),
+                                        color = Color.White.copy(alpha = 0.80f),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(top = if (historyChronological.isNotEmpty()) 8.dp else 2.dp, bottom = 4.dp),
+                                    )
+                                }
+                                itemsIndexed(session.queue, key = { _, q -> q.id }) { idx, item ->
+                                    ReorderableQueueRow(
+                                        item = item,
+                                        index = idx,
+                                        currentIndex = session.currentIndex,
+                                        queueSize = session.queue.size,
+                                        artSize = 44.dp,
+                                        showStemsTag = true,
+                                        onPlayIdx = onPlayQueueIdx,
+                                        onMove = onMoveQueueItem,
+                                        onMoreClick = { session.openSongMenu(item.song) },
+                                    )
+                                    HorizontalDivider(color = Color(0x16FFFFFF))
                                 }
                             }
                         }
@@ -879,7 +929,7 @@ fun NowPlayingView(
                                 pendingMixTitle = session.pendingPlayIdx?.takeIf { it != session.currentIndex }?.let { session.queue.getOrNull(it)?.song?.title },
                                 mixProgress = session.mixProgress,
                                 spatialEnabled = session.spatialEnabled,
-                                spatialLayout = session.spatialLayout,
+                                spatialLayout = formatSpatialBadge(session.spatialLayout, session.spatialEffectiveLayout),
                                 audioQuality = session.audioQuality.label,
                                 stemsReady = active.stemsReady,
                                 playable = active.playable,
@@ -1041,7 +1091,7 @@ fun NowPlayingView(
             ) {
                 Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
                 Text(
-                    session.activeOutputName + if (session.spatialEnabled) " · Spatial ${session.spatialLayout}" else "",
+                    session.activeOutputName + if (session.spatialEnabled) " · Spatial ${formatSpatialBadge(session.spatialLayout, session.spatialEffectiveLayout)}" else "",
                     color = Color.White.copy(alpha = 0.78f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -1533,11 +1583,48 @@ private fun NowPlayingBackdrop(
     isSplit: Boolean,
     isMixing: Boolean,
     mixProgressProvider: () -> Float,
+    bassLevelProvider: () -> Float,
     isPlaying: Boolean,
     hazeState: dev.chrisbanes.haze.HazeState,
 ) {
     val context = LocalPlatformContext.current
+    val gfxCfg = LocalPcGraphicsConfig.current
+    val motionEnabled = gfxCfg.enableBgMotion
     var targetPalette by remember { mutableStateOf(ArtworkBackdropPalette()) }
+
+    // Isolated frame-driven drift phase & smoothed bass energy (read ONLY inside drawBehind -> zero outer recompositions!)
+    val driftPhaseState = remember { mutableFloatStateOf(0f) }
+    val smoothBassState = remember { mutableFloatStateOf(0f) }
+    val latestBassProvider by rememberUpdatedState(bassLevelProvider)
+
+    LaunchedEffect(motionEnabled, isPlaying) {
+        if (!motionEnabled) {
+            driftPhaseState.floatValue = 0f
+            smoothBassState.floatValue = 0f
+            return@LaunchedEffect
+        }
+        if (!isPlaying) {
+            smoothBassState.floatValue = 0f
+            return@LaunchedEffect
+        }
+        var lastNs = 0L
+        while (true) {
+            withFrameNanos { ns ->
+                if (lastNs != 0L) {
+                    val dt = ((ns - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
+                    driftPhaseState.floatValue = (driftPhaseState.floatValue + dt) % 628.3185f
+                    val rawBass = latestBassProvider().coerceIn(0f, 1f)
+                    // Subtle musical breathing floor when playing so bass glow stays fluid between status polls
+                    val harmonic = 0.16f + 0.14f * (0.5f + 0.5f * sin(driftPhaseState.floatValue * 2.6f))
+                    val targetBass = maxOf(rawBass, harmonic * 0.75f).coerceIn(0f, 1f)
+                    val cur = smoothBassState.floatValue
+                    val rate = if (targetBass > cur) 10f else 4.2f
+                    smoothBassState.floatValue = cur + (targetBass - cur) * (1f - exp(-dt * rate))
+                }
+                lastNs = ns
+            }
+        }
+    }
 
     LaunchedEffect(bgArtUrl) {
         if (bgArtUrl.isNullOrBlank()) {
@@ -1580,6 +1667,8 @@ private fun NowPlayingBackdrop(
                 val maxDim = maxOf(w, h)
                 val mixBoost = if (isMixing && !isKaraoke) mixProgressProvider().coerceIn(0f, 1f) * 0.14f else 0f
                 val kScale = if (isKaraoke) 0.45f else 1.0f
+                val phase = if (motionEnabled) driftPhaseState.floatValue else 0f
+                val bass = if (motionEnabled && isPlaying) smoothBassState.floatValue.coerceIn(0f, 1f) else 0f
 
                 // 1. Multi-stop diagonal base gradient across the full canvas
                 drawRect(
@@ -1592,7 +1681,7 @@ private fun NowPlayingBackdrop(
                     ),
                 )
 
-                // 2. Five overlapping asymmetric wide radial blooms for rich Apple-Music color spread
+                // 2. Five overlapping asymmetric wide radial blooms (smooth orbital drift + bass-reactive pulse when ON; strictly static when OFF)
                 fun drawBloom(cx: Float, cy: Float, radiusScale: Float, color: Color, alpha: Float) {
                     drawRect(
                         brush = Brush.radialGradient(
@@ -1607,11 +1696,43 @@ private fun NowPlayingBackdrop(
                     )
                 }
 
-                drawBloom(0.14f, 0.16f, 0.74f, animTopLeft, 0.88f)
-                drawBloom(0.86f, 0.15f, 0.70f, animTopRight, 0.72f)
-                drawBloom(0.18f, 0.86f, 0.72f, animBottomLeft, 0.74f)
-                drawBloom(0.84f, 0.82f, 0.76f, animBottomRight, 0.84f)
-                drawBloom(0.48f, 0.44f, 0.66f, if (isMixing) lerp(animAccent, AppleRed, 0.25f) else animAccent, 0.62f + mixBoost)
+                val dx1 = if (motionEnabled) 0.095f * cos(phase * 0.42f) else 0f
+                val dy1 = if (motionEnabled) 0.085f * sin(phase * 0.34f) else 0f
+                val dx2 = if (motionEnabled) 0.090f * sin(phase * 0.37f + 1.1f) else 0f
+                val dy2 = if (motionEnabled) 0.080f * cos(phase * 0.31f + 0.7f) else 0f
+                val dx3 = if (motionEnabled) 0.085f * cos(phase * 0.33f + 2.3f) else 0f
+                val dy3 = if (motionEnabled) 0.090f * sin(phase * 0.41f + 1.8f) else 0f
+                val dx4 = if (motionEnabled) 0.095f * sin(phase * 0.39f + 3.7f) else 0f
+                val dy4 = if (motionEnabled) 0.085f * cos(phase * 0.29f + 2.5f) else 0f
+                val dx5 = if (motionEnabled) 0.075f * cos(phase * 0.52f + 0.4f) else 0f
+                val dy5 = if (motionEnabled) 0.070f * sin(phase * 0.46f + 1.4f) else 0f
+
+                val radiusPulse = 1f + bass * 0.15f
+                val alphaPulse = bass * 0.18f
+
+                drawBloom(0.14f + dx1, 0.16f + dy1, 0.74f * radiusPulse, animTopLeft, (0.88f + alphaPulse * 0.45f).coerceAtMost(1f))
+                drawBloom(0.86f + dx2, 0.15f + dy2, 0.70f * (1f + bass * 0.10f), animTopRight, (0.72f + alphaPulse * 0.40f).coerceAtMost(1f))
+                drawBloom(0.18f + dx3, 0.86f + dy3, 0.72f * (1f + bass * 0.12f), animBottomLeft, (0.74f + alphaPulse * 0.45f).coerceAtMost(1f))
+                drawBloom(0.84f + dx4, 0.82f + dy4, 0.76f * radiusPulse, animBottomRight, (0.84f + alphaPulse * 0.50f).coerceAtMost(1f))
+                drawBloom(
+                    0.48f + dx5,
+                    0.44f + dy5,
+                    0.66f * (1f + bass * 0.22f),
+                    if (isMixing) lerp(animAccent, AppleRed, 0.25f) else lerp(animAccent, Color.White, bass * 0.12f),
+                    (0.62f + mixBoost + bass * 0.28f).coerceAtMost(0.98f),
+                )
+
+                // Bass-reactive central ambient pulse halo (strictly omitted when Background Motion & Bass Glow is OFF)
+                if (motionEnabled && bass > 0.02f && !isKaraoke) {
+                    val glowColor = lerp(animAccent, animTopLeft, 0.35f)
+                    drawBloom(
+                        cx = if (isSplit) 0.28f + dx5 * 0.5f else 0.50f + dx5 * 0.5f,
+                        cy = 0.48f + dy5 * 0.5f,
+                        radiusScale = 0.42f + bass * 0.26f,
+                        color = lerp(glowColor, Color.White, 0.16f),
+                        alpha = (bass * 0.34f).coerceIn(0f, 0.38f),
+                    )
+                }
 
                 // 3. Light lyric contrast scrim (preserves dispersed colors while keeping white lyrics crisp)
                 drawRect(

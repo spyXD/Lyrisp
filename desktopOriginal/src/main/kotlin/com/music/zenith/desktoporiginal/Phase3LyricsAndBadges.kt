@@ -238,7 +238,7 @@ fun DynamicAudioStatusBadge(
     val label = when {
         pendingMixTitle != null -> "Preparing Mix"
         isMixing -> "Mixing · ${(mixProgress * 100).toInt()}%"
-        spatialEnabled -> "Spatial $spatialLayout"
+        spatialEnabled -> "Surround $spatialLayout"
         singExpanded -> "Sing · ${(vocalVolume * 100).toInt()}%"
         else -> audioQuality
     }
@@ -367,9 +367,14 @@ fun AppleWordSyncedLyricsView(
         return
     }
 
+    val hasSyncedTiming = remember(lines) {
+        lines.any { it.timeMs > 0L || it.isWordSynced }
+    }
+
     // Isolate active line index behind derivedStateOf so LazyColumn NEVER recomposes 120x/sec
-    val activeIdx by remember(lines) {
+    val activeIdx by remember(lines, hasSyncedTiming) {
         derivedStateOf {
+            if (!hasSyncedTiming) return@derivedStateOf -1
             val pos = positionMsProvider()
             var idx = -1
             for (i in lines.indices) {
@@ -379,8 +384,13 @@ fun AppleWordSyncedLyricsView(
         }
     }
     val listState = rememberLazyListState()
-    LaunchedEffect(activeIdx) {
-        if (activeIdx >= 0) {
+    LaunchedEffect(lines, hasSyncedTiming) {
+        if (!hasSyncedTiming) {
+            runCatching { listState.scrollToItem(0) }
+        }
+    }
+    LaunchedEffect(activeIdx, hasSyncedTiming) {
+        if (hasSyncedTiming && activeIdx >= 0) {
             val viewH = listState.layoutInfo.viewportSize.height
             val centerOffset = if (viewH > 0) -(viewH / 3) else 0
             runCatching { listState.animateScrollToItem(activeIdx, scrollOffset = centerOffset) }
@@ -396,7 +406,7 @@ fun AppleWordSyncedLyricsView(
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         val firstSung = lines.firstOrNull()
-        if (firstSung != null && !firstSung.isGap && firstSung.timeMs >= 2400L) {
+        if (hasSyncedTiming && firstSung != null && !firstSung.isGap && firstSung.timeMs >= 2400L) {
             item(key = "intro_gap_dots") {
                 val introActive by remember(firstSung.timeMs) {
                     derivedStateOf { positionMsProvider() < firstSung.timeMs }
@@ -414,25 +424,29 @@ fun AppleWordSyncedLyricsView(
         }
 
         itemsIndexed(lines, key = { idx, ln -> "${idx}_${ln.timeMs}" }) { i, line ->
-            val isActive = i == activeIdx
+            val isActive = hasSyncedTiming && i == activeIdx
             val dist = if (activeIdx >= 0) kotlin.math.abs(i - activeIdx) else i
-            val falloffAlpha = when {
-                isActive -> 1f
-                dist == 1 -> 0.78f
-                dist == 2 -> 0.64f
-                dist == 3 -> 0.50f
-                else -> 0.36f
-            }.let { base -> if (activeIdx >= 0 && i < activeIdx) (base * 0.72f).coerceAtLeast(0.24f) else base }
+            val falloffAlpha = if (!hasSyncedTiming) {
+                0.88f
+            } else {
+                when {
+                    isActive -> 1f
+                    dist == 1 -> 0.78f
+                    dist == 2 -> 0.64f
+                    dist == 3 -> 0.50f
+                    else -> 0.36f
+                }.let { base -> if (activeIdx >= 0 && i < activeIdx) (base * 0.72f).coerceAtLeast(0.24f) else base }
+            }
             val lineAlpha by animateFloatAsState(
                 targetValue = falloffAlpha,
                 animationSpec = spring(dampingRatio = 0.88f, stiffness = 260f),
             )
             val lineScale by animateFloatAsState(
-                targetValue = if (isActive) 1.0f else 0.965f,
+                targetValue = if (!hasSyncedTiming || isActive) 1.0f else 0.965f,
                 animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
             )
             val lineBlur by animateDpAsState(
-                targetValue = if (!gfxCfg.enableDynamicBlur || isActive || activeIdx < 0) {
+                targetValue = if (!hasSyncedTiming || !gfxCfg.enableDynamicBlur || isActive || activeIdx < 0) {
                     0.dp
                 } else {
                     when (dist) {
@@ -445,6 +459,10 @@ fun AppleWordSyncedLyricsView(
             )
 
             if (line.isGap) {
+                if (!hasSyncedTiming) {
+                    Spacer(Modifier.height(14.dp))
+                    return@itemsIndexed
+                }
                 val until = lines.getOrNull(i + 1)?.timeMs ?: (line.timeMs + 4500L)
                 MobileLyricGapDots(
                     startMs = line.timeMs,
@@ -462,8 +480,8 @@ fun AppleWordSyncedLyricsView(
             val transText = translated.getOrNull(i)?.text?.takeIf { it.isNotBlank() && it != line.text }
             val estEndMs = line.sungUntilMs ?: line.words.lastOrNull()?.endMs ?: (line.timeMs + 3200L)
             val nextLine = lines.getOrNull(i + 1)
-            val hasImplicitGap = nextLine != null && !nextLine.isGap && (nextLine.timeMs - estEndMs) >= 2400L
-            val inImplicitGap by remember(i, estEndMs, nextLine?.timeMs) {
+            val hasImplicitGap = hasSyncedTiming && nextLine != null && !nextLine.isGap && (nextLine.timeMs - estEndMs) >= 2400L
+            val inImplicitGap by remember(i, estEndMs, nextLine?.timeMs, hasSyncedTiming) {
                 derivedStateOf {
                     if (!hasImplicitGap || nextLine == null) false
                     else {
@@ -479,8 +497,15 @@ fun AppleWordSyncedLyricsView(
                     .padding(bottom = 22.dp)
                     .scale(lineScale)
                     .then(if (lineBlur > 0.2.dp) Modifier.blur(lineBlur) else Modifier)
-                    .pcHoverHighlight(RoundedCornerShape(12.dp), Color.White.copy(alpha = 0.06f))
-                    .clickable { onSeekMs(line.timeMs) }
+                    .then(
+                        if (hasSyncedTiming) {
+                            Modifier
+                                .pcHoverHighlight(RoundedCornerShape(12.dp), Color.White.copy(alpha = 0.06f))
+                                .clickable { onSeekMs(line.timeMs) }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -537,23 +562,31 @@ fun AppleWordSyncedLyricsView(
             }
         }
 
-        if (sourceLabel != null) {
+        if (sourceLabel != null || !hasSyncedTiming) {
             item {
                 Row(
-                    modifier = Modifier
-                        .pcHoverHighlight(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onProviderClick)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(top = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(Icons.Rounded.Subtitles, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(15.dp))
-                    Text(
-                        "Lyrics by $sourceLabel (Click to switch)",
-                        color = Color.White.copy(alpha = 0.48f),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
+                    if (sourceLabel != null) {
+                        Row(
+                            modifier = Modifier
+                                .pcHoverHighlight(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onProviderClick)
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.Subtitles, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(15.dp))
+                            Text(
+                                if (hasSyncedTiming) "Lyrics by $sourceLabel (Click to switch)" else "Plain lyrics by $sourceLabel (Click to switch)",
+                                color = Color.White.copy(alpha = 0.48f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1081,12 +1114,22 @@ fun KaraokeLyricsStage(
             )
         }
     }
-    if (sungEntries.isEmpty()) {
+    val hasSyncedTiming = remember(lines) {
+        lines.any { it.timeMs > 0L || it.isWordSynced }
+    }
+    if (sungEntries.isEmpty() || !hasSyncedTiming) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("ยังไม่มีเนื้อเพลงซิงก์สำหรับโหมดคาราโอเกะ", color = Color.White.copy(alpha = 0.7f), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                TextButton(onClick = onProviderClick, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
-                    Text("เปลี่ยนแหล่งเนื้อเพลง (Switch Provider)", color = Color(0xFFFA243C), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (sungEntries.isEmpty()) "ยังไม่มีเนื้อเพลงซิงก์สำหรับโหมดคาราโอเกะ" else "เนื้อเพลงนี้ยังไม่มีเวลาซิงก์ (Plain Lyrics)",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(onClick = onProviderClick, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+                        Text("เปลี่ยนแหล่งเนื้อเพลง (Switch Provider)", color = Color(0xFFFA243C), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -1173,7 +1216,7 @@ fun KaraokeLyricsStage(
             }
             .padding(horizontal = 42.dp, vertical = 20.dp),
     ) {
-        val stageFontSize: TextUnit = (maxWidth.value * 0.056f).coerceIn(58f, 82f).sp
+        val stageFontSize: TextUnit = ((maxWidth.value * 0.056f) + 5f).coerceIn(63f, 87f).sp
         val wordMotionEnabled = LocalPcGraphicsConfig.current.lyricWordMotion
         val topActive = activeIdx >= 0 && activeIdx == topSlotIdx
         val bottomActive = activeIdx >= 0 && activeIdx == bottomSlotIdx
@@ -1189,14 +1232,9 @@ fun KaraokeLyricsStage(
                     .align(Alignment.Start),
             ) {
                 if (topSlotIdx in sungEntries.indices) {
-                    AnimatedContent(
-                        targetState = topSlotIdx,
-                        transitionSpec = {
-                            fadeIn(tween(260, easing = AppleCoverEasing)) togetherWith fadeOut(tween(200))
-                        },
-                    ) { slotIdx ->
-                        val slot = sungEntries.getOrNull(slotIdx) ?: return@AnimatedContent
-                        val isSung = activeIdx == slotIdx && topActive
+                    val slot = sungEntries.getOrNull(topSlotIdx)
+                    if (slot != null) {
+                        val isSung = activeIdx == topSlotIdx && topActive
                         KaraokeSlotBlock(
                             item = slot,
                             isSung = isSung,
@@ -1220,14 +1258,9 @@ fun KaraokeLyricsStage(
                     .align(Alignment.End),
             ) {
                 if (bottomSlotIdx in sungEntries.indices) {
-                    AnimatedContent(
-                        targetState = bottomSlotIdx,
-                        transitionSpec = {
-                            fadeIn(tween(260, easing = AppleCoverEasing)) togetherWith fadeOut(tween(200))
-                        },
-                    ) { slotIdx ->
-                        val slot = sungEntries.getOrNull(slotIdx) ?: return@AnimatedContent
-                        val isSung = activeIdx == slotIdx && bottomActive
+                    val slot = sungEntries.getOrNull(bottomSlotIdx)
+                    if (slot != null) {
+                        val isSung = activeIdx == bottomSlotIdx && bottomActive
                         KaraokeSlotBlock(
                             item = slot,
                             isSung = isSung,

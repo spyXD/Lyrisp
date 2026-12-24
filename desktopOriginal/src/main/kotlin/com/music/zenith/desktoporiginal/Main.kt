@@ -391,6 +391,8 @@ private fun ZenithOriginalApp(
     }
     val scope = remember(uiScope) { CoroutineScope(uiScope.coroutineContext + SupervisorJob() + crashHandler) }
     var playJob by remember { mutableStateOf<Job?>(null) }
+    val playAtIndexRef = remember { java.util.concurrent.atomic.AtomicReference<((Int, Boolean) -> Unit)?>(null) }
+    var engineNextId by remember { mutableStateOf<String?>(null) }
 
     remember {
         AppUi.install(DesktopAppUiHost)
@@ -470,7 +472,7 @@ private fun ZenithOriginalApp(
                 automixMode = session.pcSettings.automixStyle.id,
                 automixDurationSec = session.pcSettings.automixStyle.autoDurationSec,
                 spatial = session.spatialEnabled,
-                spatialLayout = session.spatialLayout,
+                spatialLayout = normalizeSpatialLayout(session.spatialLayout),
                 audioQuality = session.audioQuality.id,
                 smartDj = session.smartDjEnabled,
                 preset = session.eqPreset,
@@ -574,6 +576,7 @@ private fun ZenithOriginalApp(
 
     // Poll Python Audio Engine state
     LaunchedEffect(Unit) {
+        var lastWatchdogTrackId: String? = null
         while (true) {
             try {
                 val text = withContext(Dispatchers.IO) { http.get("$ENGINE_URL/status").bodyAsText() }
@@ -588,6 +591,15 @@ private fun ZenithOriginalApp(
                 session.proInstalled = obj["deluxe_installed"]?.jsonPrimitive?.booleanOrNull
                     ?: obj["pro_installed"]?.jsonPrimitive?.booleanOrNull ?: true
                 obj["smart_dj_enabled"]?.jsonPrimitive?.booleanOrNull?.let { session.smartDjEnabled = it }
+                obj["spatial_effective_layout"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                    session.spatialEffectiveLayout = it
+                }
+                obj["spatial_detected_layout"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                    session.spatialDetectedLayout = it
+                }
+                session.bassLevel = (obj["bass_level"]?.jsonPrimitive?.doubleOrNull ?: 0.0).toFloat().coerceIn(0f, 1f)
+                val endedId = obj["ended_id"]?.jsonPrimitive?.contentOrNull
+                engineNextId = obj["next_id"]?.jsonPrimitive?.contentOrNull
                 if (obj.containsKey("llm_consent")) {
                     session.llmConsentInstalled = obj["llm_consent"]?.jsonPrimitive?.booleanOrNull
                 }
@@ -613,6 +625,9 @@ private fun ZenithOriginalApp(
                 session.upgradeRunning = obj["upgrade_running"]?.jsonPrimitive?.booleanOrNull ?: false
                 session.upgradeProgress = (obj["upgrade_progress"]?.jsonPrimitive?.doubleOrNull ?: 0.0).toFloat().coerceIn(0f, 1f)
                 session.upgradeStage = obj["upgrade_stage"]?.jsonPrimitive?.contentOrNull ?: ""
+                session.upgradeSpeed = obj["upgrade_speed"]?.jsonPrimitive?.contentOrNull ?: ""
+                session.upgradeEta = obj["upgrade_eta"]?.jsonPrimitive?.contentOrNull ?: ""
+                session.upgradeLogs = obj["upgrade_logs"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
                 session.upgradeError = obj["upgrade_error"]?.jsonPrimitive?.contentOrNull
                 session.deviceName = obj["device"]?.jsonPrimitive?.content ?: "cpu"
                 session.activeOutputName = obj["output_name"]?.jsonPrimitive?.contentOrNull ?: "PC Audio"
@@ -683,13 +698,15 @@ private fun ZenithOriginalApp(
                 if (deckAId != null && session.pendingPlayIdx == null && !session.isMixing) {
                     val idx = session.queue.indexOfFirst { it.id == deckAId }
                     if (idx >= 0) {
+                        val activeQueueItem = session.queue[idx]
+                        if (session.isPlaying || session.positionSec > 0.05) {
+                            session.onDeckTrackActivated(activeQueueItem)
+                        }
                         if (idx != session.currentIndex && session.currentIndex >= 0) {
                             session.trackSwitchDirection = if (idx < session.currentIndex) -1f else 1f
                         }
                         if (session.autoplayEnabled && idx > 0) {
-                            for (i in 0 until idx) {
-                                session.recordHistory(session.queue[i])
-                            }
+                            // Never push skipped/unplayed intermediate queue items into history!
                             repeat(idx) {
                                 if (session.queue.isNotEmpty()) session.queue.removeAt(0)
                             }
@@ -716,10 +733,62 @@ private fun ZenithOriginalApp(
                         val stems = info["stems_ready"]?.jsonPrimitive?.booleanOrNull ?: false
                         val playable = info["playable"]?.jsonPrimitive?.booleanOrNull ?: false
                         val bpm = info["bpm"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0 }
+                        val energy = info["energy"]?.jsonPrimitive?.doubleOrNull
+                        val valence = info["valence"]?.jsonPrimitive?.doubleOrNull
+                        val keyIdx = info["key_idx"]?.jsonPrimitive?.intOrNull
                         val err = info["error"]?.jsonPrimitive?.contentOrNull
-                        if (stems != item.stemsReady || playable != item.playable || bpm != item.bpm || err != item.error) {
-                            session.queue[i] = item.copy(stemsReady = stems, playable = playable, bpm = bpm, error = err)
+                        if (stems != item.stemsReady || playable != item.playable || bpm != item.bpm ||
+                            energy != item.energy || valence != item.valence || keyIdx != item.keyIdx || err != item.error
+                        ) {
+                            session.queue[i] = item.copy(
+                                stemsReady = stems,
+                                playable = playable,
+                                bpm = bpm,
+                                energy = energy,
+                                valence = valence,
+                                keyIdx = keyIdx,
+                                error = err,
+                            )
                         }
+                    }
+                }
+
+                // Queue Auto-Advance Watchdog: cleanly advance if track reached EOF without automatic Deck B promotion
+                val curIdx = session.currentIndex
+                val dur = session.durationSec
+                val pos = session.positionSec
+                if (session.isPlaying && dur > 2.0 && pos < dur - 2.0) {
+                    lastWatchdogTrackId = null
+                }
+                val endedMatch = endedId != null && deckAId != null && endedId == deckAId
+                val atEnd = endedMatch || (dur > 2.0 && pos >= dur - 0.6)
+                if (!session.isPlaying && !session.isMixing && session.pendingPlayIdx == null &&
+                    curIdx >= 0 && atEnd && deckAId != null && deckAId != lastWatchdogTrackId
+                ) {
+                    if (session.repeatMode == RepeatMode.ONE) {
+                        lastWatchdogTrackId = deckAId
+                        session.seekHoldUntilMs = System.currentTimeMillis() + 900L
+                        session.positionSec = 0.0
+                        pushSettings(seekSec = 0.0, paused = false)
+                    } else if (curIdx + 1 < session.queue.size) {
+                        val nextPlayableIdx = ((curIdx + 1) until session.queue.size)
+                            .firstOrNull { session.queue[it].error == null }
+                        if (nextPlayableIdx != null) {
+                            lastWatchdogTrackId = deckAId
+                            playAtIndexRef.get()?.invoke(nextPlayableIdx, true)
+                        } else if (endedMatch) {
+                            lastWatchdogTrackId = deckAId
+                            session.lastPlayedDeckItem?.takeIf { it.id == deckAId }?.let { session.recordHistory(it) }
+                        }
+                    } else if (session.repeatMode == RepeatMode.ALL && session.queue.isNotEmpty()) {
+                        val wrapIdx = session.queue.indices.firstOrNull { session.queue[it].error == null }
+                        if (wrapIdx != null) {
+                            lastWatchdogTrackId = deckAId
+                            playAtIndexRef.get()?.invoke(wrapIdx, true)
+                        }
+                    } else if (endedMatch) {
+                        lastWatchdogTrackId = deckAId
+                        session.lastPlayedDeckItem?.takeIf { it.id == deckAId }?.let { session.recordHistory(it) }
                     }
                 }
             } catch (_: Exception) {
@@ -777,7 +846,7 @@ private fun ZenithOriginalApp(
         session.lyricsLoading = true
         session.lyrics = emptyList()
         session.lyricsSource = null
-        val customLines = withContext(Dispatchers.IO) { MissingLyricsStore.loadCustomLrc(song.videoId) }
+        val customLines = withContext(Dispatchers.IO) { loadCustomWordSyncedLyrics(song.videoId) }
         if (customLines != null) {
             session.lyrics = customLines
             session.lyricsSource = LyricsSource.offered.firstOrNull()
@@ -790,7 +859,7 @@ private fun ZenithOriginalApp(
             return@LaunchedEffect
         }
         val chosen = session.lyricsPrefs.lyricsSource
-        val res = withContext(Dispatchers.IO) {
+        var res = withContext(Dispatchers.IO) {
             runCatching {
                 if (chosen != null) {
                     LyricsRepository.lyrics(
@@ -819,24 +888,63 @@ private fun ZenithOriginalApp(
                 }
             }.getOrNull()
         }
+        // Fallback: if pinned single provider returned empty or mismatched duration, search all providers
+        if (chosen != null && (res == null || res.lines.isEmpty() || !MissingLyricsStore.isLyricsDurationPlausible(res.lines, knownDurationMsForLyrics))) {
+            val fallbackRes = withContext(Dispatchers.IO) {
+                runCatching {
+                    LyricsRepository.lyrics(
+                        videoId = song.videoId,
+                        title = song.title,
+                        artist = song.artist,
+                        durationMs = knownDurationMsForLyrics,
+                        album = song.albumName,
+                        sources = LyricsSource.offered.toSet(),
+                        order = DEFAULT_WORD_SYNCED_ORDER,
+                        prioritizeSyllableSync = session.pcSettings.prioritizeWordSync,
+                        usePinned = false,
+                    )
+                }.getOrNull()
+            }
+            if (fallbackRes != null && fallbackRes.lines.isNotEmpty()) {
+                res = fallbackRes
+            }
+        }
         val rawLines = res?.lines ?: emptyList()
         if (rawLines.isEmpty()) {
             session.lyrics = emptyList()
             session.lyricsSource = null
+            session.loadedLyricsKey = null
             withContext(Dispatchers.IO) {
                 MissingLyricsStore.recordMissing(song, knownDurationMsForLyrics, "NO_LYRICS")
             }
         } else if (!MissingLyricsStore.isLyricsDurationPlausible(rawLines, knownDurationMsForLyrics)) {
             session.lyrics = emptyList()
             session.lyricsSource = null
+            session.loadedLyricsKey = null
             withContext(Dispatchers.IO) {
                 MissingLyricsStore.recordMissing(song, knownDurationMsForLyrics, "MISMATCH_DURATION")
             }
         } else {
             session.lyrics = rawLines
             session.lyricsSource = res?.source
+            session.loadedLyricsKey = key
+            val hasAnyTiming = rawLines.any { it.timeMs > 0L || it.isWordSynced }
+            val hasWordSync = rawLines.any { it.isWordSynced }
+            if (!hasAnyTiming) {
+                withContext(Dispatchers.IO) {
+                    MissingLyricsStore.recordMissing(song, knownDurationMsForLyrics, "NO_TIMING")
+                }
+                if (session.pcSettings.onlineSyncEnabled) {
+                    scope.launch {
+                        uploadLyricsDraftToDb(song, rawLines, session.pcSettings.telemetrySyncUrl, isSynced = false)
+                    }
+                }
+            } else if (!hasWordSync) {
+                withContext(Dispatchers.IO) {
+                    MissingLyricsStore.recordMissing(song, knownDurationMsForLyrics, "NO_WORD_SYNC")
+                }
+            }
         }
-        session.loadedLyricsKey = key
         session.romanizedLines = emptyList()
         session.romanizedKey = null
         session.translatedLines = emptyList()
@@ -844,22 +952,68 @@ private fun ZenithOriginalApp(
         session.lyricsLoading = false
     }
 
-    // Independent Pronunciation Loader
-    LaunchedEffect(session.lyrics, session.showPronunciation, session.lyricsPrefs.pronunciationProvider) {
+    // Independent Pronunciation Loader (prefers local Ollama LLM for natural English phonetics when enabled)
+    LaunchedEffect(
+        session.lyrics,
+        session.showPronunciation,
+        session.lyricsPrefs.pronunciationProvider,
+        session.pcSettings.enableLocalLlm,
+    ) {
         val song = session.currentItem?.song ?: return@LaunchedEffect
         if (!session.showPronunciation || session.lyrics.isEmpty()) return@LaunchedEffect
-        val pKey = "${song.videoId}|${session.lyricsSource?.name}|${session.lyricsPrefs.pronunciationProvider.id}|${session.lyrics.size}"
+        val pKey = "${song.videoId}|${session.lyricsSource?.name}|${session.lyricsPrefs.pronunciationProvider.id}|${session.pcSettings.enableLocalLlm}|${session.lyrics.size}"
         if (session.romanizedKey == pKey && session.romanizedLines.isNotEmpty()) return@LaunchedEffect
-        val r = withContext(Dispatchers.IO) {
-            runCatching { LyricsTranslation.romanize(song.videoId, session.lyrics, "en") }.getOrNull()
-        }
-        if (r is LyricsTranslation.RomanizationResult.Romanized) {
-            session.romanizedLines = if (session.lyricsPrefs.pronunciationProvider == PronunciationProviderOption.MUSIXMATCH_TRANSLIT) {
-                r.lines.map { it.copy(text = it.text.replace("-", " ").replace(Regex("\\s+"), " ").trim()) }
-            } else {
-                r.lines
+        val llmPron = if (session.pcSettings.enableLocalLlm &&
+            session.lyricsPrefs.pronunciationProvider != PronunciationProviderOption.MUSIXMATCH_TRANSLIT
+        ) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val payload = TranslateLyricsPayload(
+                        lines = session.lyrics.map { TranslateLineIn(it.timeMs, it.text) },
+                        target_lang = "en",
+                        target_lang_name = "English",
+                        song_title = song.title,
+                        song_artist = song.artist,
+                        enable_local_llm = true,
+                        llm_endpoint = session.pcSettings.localLlmEndpoint,
+                        llm_model = session.pcSettings.localLlmModel,
+                        video_id = song.videoId,
+                        include_pron = true,
+                    )
+                    val respText = http.post("$ENGINE_URL/pronounce_lyrics") {
+                        contentType(ContentType.Application.Json)
+                        setBody(json.encodeToString(TranslateLyricsPayload.serializer(), payload))
+                    }.bodyAsText()
+                    val root = json.parseToJsonElement(respText).jsonObject
+                    if (root["ok"]?.jsonPrimitive?.booleanOrNull == true) {
+                        val arr = root["lines"]?.jsonArray
+                        if (arr != null && arr.isNotEmpty()) {
+                            session.lyrics.mapIndexed { i, orig ->
+                                val txt = arr.getOrNull(i)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                                    ?.takeIf { it.isNotBlank() } ?: orig.text
+                                orig.copy(text = txt)
+                            }
+                        } else null
+                    } else null
+                }.getOrNull()
             }
+        } else null
+
+        if (llmPron != null && llmPron.isNotEmpty()) {
+            session.romanizedLines = llmPron
             session.romanizedKey = pKey
+        } else {
+            val r = withContext(Dispatchers.IO) {
+                runCatching { LyricsTranslation.romanize(song.videoId, session.lyrics, "en") }.getOrNull()
+            }
+            if (r is LyricsTranslation.RomanizationResult.Romanized) {
+                session.romanizedLines = if (session.lyricsPrefs.pronunciationProvider == PronunciationProviderOption.MUSIXMATCH_TRANSLIT) {
+                    r.lines.map { it.copy(text = it.text.replace("-", " ").replace(Regex("\\s+"), " ").trim()) }
+                } else {
+                    r.lines
+                }
+                session.romanizedKey = pKey
+            }
         }
     }
 
@@ -900,7 +1054,7 @@ private fun ZenithOriginalApp(
                         video_id = song.videoId,
                         gemini_api_key = geminiKey,
                         telemetry_url = session.pcSettings.telemetrySyncUrl,
-                        include_pron = session.showPronunciation || session.romanizedLines.isEmpty(),
+                        include_pron = false,
                     )
                     val respText = http.post("$ENGINE_URL/translate_lyrics") {
                         contentType(ContentType.Application.Json)
@@ -1072,21 +1226,11 @@ private fun ZenithOriginalApp(
     }
 
     fun advanceSlidingWindow(newIdx: Int): Int {
-        if (!session.autoplayEnabled || newIdx <= 0 || newIdx >= session.queue.size) {
-            return newIdx
-        }
-        for (i in 0 until newIdx) {
-            session.recordHistory(session.queue[i])
-        }
-        repeat(newIdx) {
-            if (session.queue.isNotEmpty()) session.queue.removeAt(0)
-        }
-        if (session.pendingPlayIdx != null) {
-            val shifted = session.pendingPlayIdx!! - newIdx
-            session.pendingPlayIdx = if (shifted in session.queue.indices) shifted else null
-        }
-        session.currentIndex = 0
-        return 0
+        // Non-destructive 20-track Playlist array: never delete played items from session.queue;
+        // History copies played items via onDeckTrackActivated() while the playlist array stays intact.
+        if (newIdx !in session.queue.indices) return newIdx
+        session.currentIndex = newIdx
+        return newIdx
     }
 
     fun recordEarlySkipAndRerank() {
@@ -1102,10 +1246,11 @@ private fun ZenithOriginalApp(
         val cur = session.currentItem ?: return
         if (session.positionSec !in 2.0..30.0) return
         session.recordEarlySkip(cur.song)
-        if (session.pcSettings.smartShuffleStepB && session.queue.size > 4) {
-            val recentArtists = (session.queue.take(4).map { it.song.artist.trim().lowercase() } +
+        val rerankStart = (session.currentIndex + 4).coerceAtLeast(4)
+        if (session.pcSettings.smartShuffleStepB && session.queue.size > rerankStart) {
+            val recentArtists = (session.queue.drop(session.currentIndex.coerceAtLeast(0)).take(4).map { it.song.artist.trim().lowercase() } +
                 session.history.take(5).map { it.song.artist.trim().lowercase() }).filter { it.isNotBlank() }
-            val tail = session.queue.subList(4, session.queue.size).toList()
+            val tail = session.queue.subList(rerankStart, session.queue.size).toList()
             val ranked = tail.sortedByDescending { q ->
                 SmartShuffleScorer.scoreCandidate(
                     candidate = q.song,
@@ -1116,17 +1261,21 @@ private fun ZenithOriginalApp(
                     skippedArtistPenalties = session.skippedArtistPenalties,
                     recentSkippedVideoIds = session.recentSkippedVideoIds,
                     stepBEnabled = true,
+                    seedEnergy = cur.energy,
+                    candidateEnergy = q.energy,
+                    seedValence = cur.valence,
+                    candidateValence = q.valence,
                 )
             }
             for (i in ranked.indices) {
-                session.queue[4 + i] = ranked[i]
+                session.queue[rerankStart + i] = ranked[i]
             }
         }
     }
 
-    fun playAtIndex(targetIdx: Int) {
+    fun playAtIndex(targetIdx: Int, autoAdvance: Boolean = false, skipAttempts: Int = 0) {
         val entry = session.queue.getOrNull(targetIdx) ?: return
-        if (targetIdx > session.currentIndex && session.currentIndex >= 0) {
+        if (!autoAdvance && targetIdx > session.currentIndex && session.currentIndex >= 0) {
             recordEarlySkipAndRerank()
         }
         playJob?.cancel()
@@ -1136,7 +1285,7 @@ private fun ZenithOriginalApp(
             session.trackSwitchDirection = if (targetIdx < session.currentIndex) -1f else 1f
         }
         val singActive = session.vocalVolume < 0.98f
-        val shouldSmoothSwitch = session.automixEnabled && !singActive && session.pcSettings.forceMixOnTrackChange &&
+        val shouldSmoothSwitch = !autoAdvance && session.automixEnabled && !singActive && session.pcSettings.forceMixOnTrackChange &&
             session.isPlaying && session.currentItem != null && session.currentIndex != targetIdx
         val activeIdx = if (!shouldSmoothSwitch) {
             val shifted = advanceSlidingWindow(targetIdx)
@@ -1165,6 +1314,13 @@ private fun ZenithOriginalApp(
                 if (cur.error != null) {
                     session.playbackError = "เล่นไม่ได้ (${cur.song.title}): ${cur.error}"
                     session.pendingPlayIdx = null
+                    if (autoAdvance && skipAttempts < 5) {
+                        val nextCandidate = ((curIdx + 1) until session.queue.size)
+                            .firstOrNull { session.queue[it].error == null }
+                        if (nextCandidate != null) {
+                            playAtIndex(nextCandidate, autoAdvance = true, skipAttempts = skipAttempts + 1)
+                        }
+                    }
                     return@launch
                 }
                 if (attempt == 12 && !cur.playable && session.engineConnected) {
@@ -1184,7 +1340,9 @@ private fun ZenithOriginalApp(
                                     setBody(json.encodeToString(TransitionPayload.serializer(), TransitionPayload(cur.id, session.pcSettings.automixStyle.manualDurationSec)))
                                 }
                             } else {
-                                val nextId = session.queue.getOrNull(curIdx + 1)?.id
+                                val nextId = ((curIdx + 1) until session.queue.size)
+                                    .firstOrNull { session.queue[it].error == null }
+                                    ?.let { session.queue[it].id }
                                 http.post("$ENGINE_URL/play") {
                                     contentType(ContentType.Application.Json)
                                     setBody(json.encodeToString(PlayPayload.serializer(), PlayPayload(cur.id, nextId)))
@@ -1204,11 +1362,14 @@ private fun ZenithOriginalApp(
                     val played = statusCode in 200..299
                     if (!played) {
                         session.playbackError = "เชื่อมต่อ Audio Engine ไม่ได้ (${cur.song.title})"
-                    } else if (shouldSmoothSwitch) {
-                        session.mixingFromSong = session.currentItem?.song
-                        val shifted = advanceSlidingWindow(curIdx)
-                        session.currentIndex = shifted
-                        session.loadedLyricsKey = null
+                    } else {
+                        session.onDeckTrackActivated(cur)
+                        if (shouldSmoothSwitch) {
+                            session.mixingFromSong = session.currentItem?.song
+                            val shifted = advanceSlidingWindow(curIdx)
+                            session.currentIndex = shifted
+                            session.loadedLyricsKey = null
+                        }
                     }
                     if (!shouldSmoothSwitch) delay(300)
                     session.pendingPlayIdx = null
@@ -1218,7 +1379,19 @@ private fun ZenithOriginalApp(
             }
             session.playbackError = "โหลดเพลงไม่สำเร็จ (${entry.song.title}) — หมดเวลา"
             session.pendingPlayIdx = null
+            if (autoAdvance && skipAttempts < 5) {
+                val curIdx = if (shouldSmoothSwitch) targetIdx else activeIdx
+                val nextCandidate = ((curIdx + 1) until session.queue.size)
+                    .firstOrNull { session.queue[it].error == null }
+                if (nextCandidate != null) {
+                    playAtIndex(nextCandidate, autoAdvance = true, skipAttempts = skipAttempts + 1)
+                }
+            }
         }
+    }
+
+    SideEffect {
+        playAtIndexRef.set { idx, auto -> playAtIndex(idx, autoAdvance = auto) }
     }
 
     fun moveQueueItem(fromIdx: Int, toIdx: Int) {
@@ -1283,6 +1456,7 @@ private fun ZenithOriginalApp(
         }
         if (session.currentIndex == 0 && session.history.isNotEmpty()) {
             val prev = session.history.removeAt(0)
+            session.suppressNextOutgoingHistory = true
             session.queue.add(0, prev)
             session.currentIndex = 0
             playAtIndex(0)
@@ -1358,7 +1532,7 @@ private fun ZenithOriginalApp(
         session.searching = true
         scope.launch {
             session.searchResults = withContext(Dispatchers.IO) {
-                runCatching {
+                val songRows = runCatching {
                     YtMusicRepository.search(t, SearchFilter.SONGS)
                         .getOrDefault(emptyList())
                         .mapNotNull { row ->
@@ -1369,6 +1543,19 @@ private fun ZenithOriginalApp(
                             }
                         }
                 }.getOrDefault(emptyList())
+                val videoRows = runCatching {
+                    YtMusicRepository.search(t, SearchFilter.VIDEOS)
+                        .getOrDefault(emptyList())
+                        .mapNotNull { row ->
+                            when (row) {
+                                is SearchResult.TopTrack -> row.song
+                                is SearchResult.Track -> row.song
+                                else -> null
+                            }
+                        }
+                }.getOrDefault(emptyList())
+                val seenIds = HashSet<String>(songRows.size + videoRows.size)
+                (songRows + videoRows).filter { it.videoId.isNotBlank() && seenIds.add(it.videoId) }
             }
             session.searching = false
         }
@@ -1530,8 +1717,9 @@ private fun ZenithOriginalApp(
         prepareTrack(cur)
         session.playedNormalizedTitles.add(normalizeSongTitle(cur.song.title))
 
-        if (session.autoplayEnabled && session.queue.size < 10) {
-            val targetWindowSize = Random.nextInt(10, 16)
+        val upcomingCount = (session.queue.size - 1 - session.currentIndex).coerceAtLeast(0)
+        if (session.autoplayEnabled && upcomingCount < 11) {
+            val targetQueueSize = (session.currentIndex + 20).coerceAtLeast(20)
             val seedCandidates = buildList {
                 add(cur.song.videoId)
                 session.queue.lastOrNull()?.song?.videoId?.let { add(it) }
@@ -1559,18 +1747,33 @@ private fun ZenithOriginalApp(
                 collected
             }
 
+            fun rootTitleKey(raw: String): String {
+                val base = normalizeSongTitle(raw)
+                return base
+                    .split(Regex("\\s*(?:—|–|\\||\\s-\\s|\\(|\\[)\\s*"), limit = 2)
+                    .firstOrNull()
+                    ?.trim()
+                    ?.ifBlank { base }
+                    ?: base
+            }
             val existingIds = session.queue.map { it.song.videoId }.toHashSet()
             val existingTitles = session.queue.map { normalizeSongTitle(it.song.title) }.toHashSet()
             existingTitles.addAll(session.playedNormalizedTitles)
             existingTitles.addAll(session.history.take(20).map { normalizeSongTitle(it.song.title) })
+            val existingRoots = (session.queue.map { rootTitleKey(it.song.title) } +
+                session.playedNormalizedTitles.map { rootTitleKey(it) } +
+                session.history.take(20).map { rootTitleKey(it.song.title) }).filter { it.isNotBlank() }.toHashSet()
 
             val uniqueCandidates = rawCandidates.filter { s ->
                 val norm = normalizeSongTitle(s.title)
+                val root = rootTitleKey(s.title)
                 s.videoId.isNotBlank() &&
                     norm.isNotBlank() &&
                     norm !in existingTitles &&
+                    root !in existingRoots &&
                     existingIds.add(s.videoId) &&
-                    existingTitles.add(norm)
+                    existingTitles.add(norm) &&
+                    existingRoots.add(root)
             }
             val recentArtists = (session.queue.map { it.song.artist.trim().lowercase() } +
                 session.history.take(5).map { it.song.artist.trim().lowercase() }).filter { it.isNotBlank() }
@@ -1582,8 +1785,10 @@ private fun ZenithOriginalApp(
                 skippedArtistPenalties = session.skippedArtistPenalties,
                 recentSkippedVideoIds = session.recentSkippedVideoIds,
                 stepBEnabled = session.pcSettings.smartShuffleStepB,
+                seedEnergy = cur.energy,
+                seedValence = cur.valence,
             )
-            val needed = (targetWindowSize - session.queue.size).coerceAtLeast(0)
+            val needed = (targetQueueSize - session.queue.size).coerceAtLeast(0)
             ranked.take(needed).forEach { s ->
                 session.queue.add(QueueItem("${s.videoId}_${UUID.randomUUID().toString().take(6)}", s))
             }
@@ -1593,10 +1798,12 @@ private fun ZenithOriginalApp(
         val windowStart = session.currentIndex.coerceAtLeast(0)
         val window = (windowStart until (windowStart + 4).coerceAtMost(session.queue.size))
             .mapNotNull { session.queue.getOrNull(it) }
-        val next = window.getOrNull(1)
+        val next = ((windowStart + 1) until session.queue.size)
+            .firstOrNull { session.queue[it].error == null }
+            ?.let { session.queue[it] }
         if (next != null) {
             prepareTrack(next)
-            if (session.pendingPlayIdx == null) {
+            if (session.pendingPlayIdx == null && !session.isMixing) {
                 withContext(Dispatchers.IO) {
                     runCatching {
                         http.post("$ENGINE_URL/next") {
@@ -1616,6 +1823,48 @@ private fun ZenithOriginalApp(
                     http.post("$ENGINE_URL/preload_window") {
                         contentType(ContentType.Application.Json)
                         setBody(json.encodeToString(PreloadWindowPayload.serializer(), PreloadWindowPayload(window.map { it.id })))
+                    }
+                }
+            }
+        }
+    }
+
+    // Dedicated /next synchronizer: guarantees engine.next_id stays in sync whenever queue[currentIndex + 1]
+    // changes, finishes preparing (playable flips true), skips an errored track, or after pendingPlayIdx / mixing clears.
+    val desiredNextItem = remember(
+        session.currentIndex,
+        session.queue.toList(),
+    ) {
+        if (session.currentIndex < 0) null
+        else ((session.currentIndex + 1) until session.queue.size)
+            .firstOrNull { session.queue[it].error == null }
+            ?.let { session.queue[it] }
+    }
+    var lastSyncedNextKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(
+        session.engineConnected,
+        session.currentItem?.id,
+        desiredNextItem?.id,
+        desiredNextItem?.playable,
+        session.pendingPlayIdx == null,
+        session.isMixing,
+        engineNextId,
+    ) {
+        if (!session.engineConnected || session.isMixing || session.pendingPlayIdx != null) return@LaunchedEffect
+        val curId = session.currentItem?.id ?: return@LaunchedEffect
+        val next = desiredNextItem ?: return@LaunchedEffect
+        if (next.id == curId) return@LaunchedEffect
+        if (!next.playable && next.error == null) {
+            prepareTrack(next)
+        }
+        val syncKey = "$curId|${next.id}|${next.playable}"
+        if (engineNextId != next.id || lastSyncedNextKey != syncKey) {
+            lastSyncedNextKey = syncKey
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    http.post("$ENGINE_URL/next") {
+                        contentType(ContentType.Application.Json)
+                        setBody(json.encodeToString(PlayPayload.serializer(), PlayPayload(next.id)))
                     }
                 }
             }
@@ -2213,21 +2462,25 @@ private fun ZenithOriginalApp(
             PcSettingsDialog(
                 session = session,
                 onUpdateSettings = { updated ->
-                    session.pcSettings = updated
-                    session.automixEnabled = updated.automixEnabled
-                    session.spatialEnabled = updated.spatialEnabled
-                    session.spatialLayout = updated.spatialLayout
-                    session.audioQuality = updated.audioQuality
-                    session.smartDjEnabled = updated.smartDjEnabled
-                    PcSettingsStore.save(updated)
+                    val normalizedLayout = normalizeSpatialLayout(updated.spatialLayout)
+                    val cleanUpdated = if (normalizedLayout != updated.spatialLayout) {
+                        updated.copy(spatialLayout = normalizedLayout)
+                    } else updated
+                    session.pcSettings = cleanUpdated
+                    session.automixEnabled = cleanUpdated.automixEnabled
+                    session.spatialEnabled = cleanUpdated.spatialEnabled
+                    session.spatialLayout = normalizedLayout
+                    session.audioQuality = cleanUpdated.audioQuality
+                    session.smartDjEnabled = cleanUpdated.smartDjEnabled
+                    PcSettingsStore.save(cleanUpdated)
                     pushSettings(
-                        automix = updated.automixEnabled,
-                        automixMode = updated.automixStyle.id,
-                        automixDurationSec = updated.automixStyle.autoDurationSec,
-                        spatial = updated.spatialEnabled,
-                        spatialLayout = updated.spatialLayout,
-                        audioQuality = updated.audioQuality.id,
-                        smartDj = updated.smartDjEnabled,
+                        automix = cleanUpdated.automixEnabled,
+                        automixMode = cleanUpdated.automixStyle.id,
+                        automixDurationSec = cleanUpdated.automixStyle.autoDurationSec,
+                        spatial = cleanUpdated.spatialEnabled,
+                        spatialLayout = normalizedLayout,
+                        audioQuality = cleanUpdated.audioQuality.id,
+                        smartDj = cleanUpdated.smartDjEnabled,
                     )
                 },
                 onOpenLyricsProviders = { session.showSettingsDialog = false; session.showLyricsProviderDialog = true },
@@ -2257,7 +2510,8 @@ private fun ZenithOriginalApp(
                 },
                 onUpgradeToPro = {
                     session.upgradeRunning = true
-                    session.upgradeStage = "Starting Deluxe upgrade..."
+                    session.upgradeStage = "Starting DJ Smart Mix download..."
+                    session.showUpgradePopup = true
                     scope.launch(Dispatchers.IO) {
                         runCatching { http.post("$ENGINE_URL/upgrade_to_pro") }
                     }
@@ -2533,6 +2787,57 @@ private fun ZenithOriginalApp(
                     session.showTransProviderDialog = false
                 },
                 onDismiss = { session.showTransProviderDialog = false },
+            )
+        }
+
+        var editionNoticeChecked by remember { mutableStateOf(false) }
+        val noticeMarkerFile = remember { java.io.File(System.getProperty("user.home"), ".lyrisp/last_noticed_version.txt") }
+        val lastNoticedVer = remember {
+            runCatching { if (noticeMarkerFile.exists()) noticeMarkerFile.readText(Charsets.UTF_8).trim() else "" }.getOrDefault("")
+        }
+        val isFirstLaunchEver = lastNoticedVer.isBlank()
+        val isNewVersionLaunch = lastNoticedVer.isNotBlank() && lastNoticedVer != APP_VERSION
+        LaunchedEffect(session.engineConnected, session.isDeluxeEdition, session.proInstalled) {
+            if (session.engineConnected && !editionNoticeChecked) {
+                editionNoticeChecked = true
+                val hasMixModels = session.isDeluxeEdition || session.proInstalled
+                if ((isFirstLaunchEver && !hasMixModels) || isNewVersionLaunch) {
+                    session.showEditionNotice = true
+                }
+            }
+        }
+
+        if (session.showEditionNotice || session.availableUpdate != null) {
+            EditionFeatureNoticeDialog(
+                version = APP_VERSION,
+                isDeluxe = session.isDeluxeEdition,
+                isWhatNew = isNewVersionLaunch && session.availableUpdate == null,
+                availableUpdate = session.availableUpdate,
+                onOpenSettings = { session.showSettingsDialog = true },
+                onStartAppUpdate = { upd ->
+                    session.availableUpdate = null
+                    session.showEditionNotice = false
+                    scope.launch(Dispatchers.IO) {
+                        DesktopUpdater.applyHotPatchAndOrUpdate(upd) { _, msg ->
+                            scope.launch { session.updateCheckStatus = msg }
+                        }
+                    }
+                },
+                onDismiss = {
+                    session.showEditionNotice = false
+                    session.availableUpdate = null
+                    runCatching {
+                        noticeMarkerFile.parentFile?.mkdirs()
+                        noticeMarkerFile.writeText(APP_VERSION, Charsets.UTF_8)
+                    }
+                },
+            )
+        }
+
+        if (session.showUpgradePopup) {
+            DeluxeUpgradePopupDialog(
+                session = session,
+                onDismiss = { session.showUpgradePopup = false },
             )
         }
     } // end BoxWithConstraints

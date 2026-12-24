@@ -729,25 +729,13 @@ object OnlineTelemetrySync {
             var allOk = true
             var syncedPlays = 0
             for ((monthKey, delta) in deltas) {
+                // Privacy-first telemetry: send only anonymous activation/usage counters (never personal song/artist lists).
                 val incPayload = buildJsonObject {
                     put("deviceId", DesktopListeningStats.deviceId())
-                    put("userHash", DesktopListeningStats.userHash())
-                    put("kind", "listening_increment")
+                    put("kind", "activate_ping")
                     put("month", monthKey)
                     put("totalPlays", delta.totalPlays)
                     put("totalMinutes", delta.totalListenMs / 60_000.0)
-                    putJsonObject("topSongs") {
-                        delta.songs.entries.sortedByDescending { it.value }.take(25).forEach { (k, v) -> put(k, v) }
-                    }
-                    putJsonObject("topArtists") {
-                        delta.artists.entries.sortedByDescending { it.value }.take(25).forEach { (k, v) -> put(k, v) }
-                    }
-                    putJsonObject("topGenres") {
-                        delta.genres.entries.sortedByDescending { it.value }.take(12).forEach { (k, v) -> put(k, v) }
-                    }
-                    putJsonObject("listeningHours") {
-                        delta.hours.forEach { (h, v) -> put("%02d".format(h), v) }
-                    }
                 }.toString()
                 if (postJson(syncUrl, incPayload)) {
                     DesktopListeningStats.clearSyncedDelta(monthKey, delta)

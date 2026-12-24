@@ -401,6 +401,9 @@ data class QueueItem(
     val playable: Boolean = false,
     val stemsReady: Boolean = false,
     val bpm: Double? = null,
+    val energy: Double? = null,
+    val valence: Double? = null,
+    val keyIdx: Int? = null,
     val error: String? = null,
 )
 
@@ -457,6 +460,31 @@ object DesktopAppUiHost : AppUiHost {
 
     @Composable
     override fun downloadedIds(): Set<String> = emptySet()
+}
+
+fun normalizeSpatialLayout(raw: String?): String = when (raw?.trim()?.lowercase()) {
+    "auto" -> "auto"
+    "headphones" -> "headphones"
+    "laptop", "speakers", "2.1" -> "laptop"
+    "5.1" -> "5.1"
+    "7.1" -> "7.1"
+    else -> "auto"
+}
+
+fun formatSpatialBadge(selected: String, effective: String): String = when (normalizeSpatialLayout(selected)) {
+    "auto" -> {
+        val effLabel = when (effective.trim().lowercase()) {
+            "headphones" -> "Headphones"
+            "laptop", "speakers", "2.1" -> "Laptop"
+            "5.1" -> "5.1"
+            "7.1" -> "7.1"
+            else -> effective.replaceFirstChar { it.uppercase() }
+        }
+        "Auto ($effLabel)"
+    }
+    "headphones" -> "Headphones"
+    "laptop" -> "Laptop"
+    else -> selected
 }
 
 class ZenithSessionState {
@@ -548,7 +576,13 @@ class ZenithSessionState {
     var upgradeRunning by mutableStateOf(false)
     var upgradeProgress by mutableFloatStateOf(0f)
     var upgradeStage by mutableStateOf("")
+    var upgradeSpeed by mutableStateOf("")
+    var upgradeEta by mutableStateOf("")
+    var upgradeLogs by mutableStateOf<List<String>>(emptyList())
     var upgradeError by mutableStateOf<String?>(null)
+    var showUpgradePopup by mutableStateOf(false)
+    var showEditionNotice by mutableStateOf(false)
+    var settingsScrollTarget by mutableStateOf<String?>(null)
     var llmApiStatus by mutableStateOf<String?>(null)
     var llmConsentInstalled by mutableStateOf<Boolean?>(null)
     var llmSetupRunning by mutableStateOf(false)
@@ -572,7 +606,12 @@ class ZenithSessionState {
     var vocalVolume by mutableStateOf(1f)
     var masterVolume by mutableStateOf(1f)
     var spatialEnabled by mutableStateOf(pcSettings.spatialEnabled)
-    var spatialLayout by mutableStateOf(pcSettings.spatialLayout)
+    var spatialLayout by mutableStateOf(normalizeSpatialLayout(pcSettings.spatialLayout))
+    var spatialEffectiveLayout by mutableStateOf("headphones")
+    var spatialDetectedLayout by mutableStateOf("headphones")
+    var bassLevel by mutableFloatStateOf(0f)
+    var lastPlayedDeckItem: QueueItem? = null
+    var suppressNextOutgoingHistory: Boolean = false
     var audioQuality by mutableStateOf(pcSettings.audioQuality)
     var pipelineSampleRate by mutableStateOf(44100)
     var pipelineSourceRate by mutableStateOf(44100)
@@ -663,12 +702,28 @@ class ZenithSessionState {
     }
 
     fun recordHistory(item: QueueItem) {
+        if (item.error != null) return
         val top = history.firstOrNull()
         if (top != null && (top.id == item.id || top.song.videoId == item.song.videoId)) return
-        history.add(0, item.copy(playable = false, stemsReady = false))
+        history.add(0, item.copy(playable = false, stemsReady = false, error = null))
         while (history.size > 50) {
             history.removeAt(history.lastIndex)
         }
+    }
+
+    /**
+     * Records ONLY tracks that actually played on Deck A (never unplayed intermediate queue items).
+     * When Deck A transitions to a new track, the previously active track is moved into [history].
+     */
+    fun onDeckTrackActivated(item: QueueItem) {
+        val prev = lastPlayedDeckItem
+        if (prev != null && prev.id != item.id) {
+            if (!suppressNextOutgoingHistory) {
+                recordHistory(prev)
+            }
+            suppressNextOutgoingHistory = false
+        }
+        lastPlayedDeckItem = item
     }
 
     fun recordEarlySkip(song: Song) {
@@ -720,18 +775,22 @@ object SmartShuffleScorer {
         skippedArtistPenalties: Map<String, Float>,
         recentSkippedVideoIds: Set<String>,
         stepBEnabled: Boolean,
+        seedEnergy: Double? = null,
+        candidateEnergy: Double? = null,
+        seedValence: Double? = null,
+        candidateValence: Double? = null,
     ): Float {
         var score = 1.0f
         val candArtist = candidate.artist.trim().lowercase()
         val seedArtist = seed?.artist?.trim()?.lowercase().orEmpty()
 
-        // Step A: Metadata / Vibe
+        // Step A: Metadata / Singer & Script Vibe (no personal-frequency hijacking)
         if (seed != null) {
             if (scriptBucket("${candidate.title} ${candidate.artist}") == scriptBucket("${seed.title} ${seed.artist}")) {
                 score += 1.4f
             }
             if (candArtist.isNotBlank() && seedArtist.isNotBlank() && candArtist == seedArtist) {
-                score += 0.5f
+                score += 1.1f
             }
         }
         val recentCount = recentArtists.count { it == candArtist && candArtist.isNotBlank() }
@@ -743,12 +802,20 @@ object SmartShuffleScorer {
             score -= 6.0f
         }
 
-        // Step B: Deluxe BPM match & real-time skip feedback
+        // Step B: Spotify-style Audio Analysis (Tempo/BPM, Energy, Valence) + real-time skip feedback
         if (stepBEnabled) {
             val sBpm = seedBpm ?: 0.0
             val cBpm = candidateBpm ?: 0.0
             if (sBpm > 0.0 && cBpm > 0.0) {
                 score += normalizedBpmProximity(sBpm, cBpm)
+            }
+            if (seedEnergy != null && candidateEnergy != null) {
+                val energyProx = (1.0 - kotlin.math.abs(seedEnergy - candidateEnergy)).toFloat().coerceIn(0f, 1f)
+                score += energyProx * 1.8f
+            }
+            if (seedValence != null && candidateValence != null) {
+                val valenceProx = (1.0 - kotlin.math.abs(seedValence - candidateValence)).toFloat().coerceIn(0f, 1f)
+                score += valenceProx * 1.5f
             }
             val penalty = skippedArtistPenalties[candArtist] ?: 0f
             score -= penalty * 1.5f
@@ -764,6 +831,8 @@ object SmartShuffleScorer {
         skippedArtistPenalties: Map<String, Float>,
         recentSkippedVideoIds: Set<String>,
         stepBEnabled: Boolean,
+        seedEnergy: Double? = null,
+        seedValence: Double? = null,
     ): List<Song> = candidates.sortedByDescending { song ->
         scoreCandidate(
             candidate = song,
@@ -774,6 +843,10 @@ object SmartShuffleScorer {
             skippedArtistPenalties = skippedArtistPenalties,
             recentSkippedVideoIds = recentSkippedVideoIds,
             stepBEnabled = stepBEnabled,
+            seedEnergy = seedEnergy,
+            candidateEnergy = null,
+            seedValence = seedValence,
+            candidateValence = null,
         )
     }
 }

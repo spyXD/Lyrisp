@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -28,6 +29,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -61,6 +70,43 @@ fun Equalizer10BandPopover(
     onApplyEq: (preset: String, bands10: List<Float>, preamp: Float) -> Unit,
 ) {
     var presetMenuOpen by remember { mutableStateOf(false) }
+    var saveDialogOpen by remember { mutableStateOf(false) }
+    var customPresetName by remember { mutableStateOf("") }
+    var customPresetNote by remember { mutableStateOf("") }
+    val customPresetsFile = remember { java.io.File(System.getProperty("user.home"), ".lyrisp/custom_eq_presets.json") }
+    var customPresets by remember {
+        mutableStateOf(
+            runCatching {
+                if (!customPresetsFile.exists()) emptyList<Triple<String, String, List<Float>>>()
+                else {
+                    val arr = kotlinx.serialization.json.Json.parseToJsonElement(customPresetsFile.readText(Charsets.UTF_8)) as? kotlinx.serialization.json.JsonArray
+                    arr?.mapNotNull { el ->
+                        val o = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                        val n = (o["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
+                        val note = (o["note"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+                        val gains = (o["gains"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toFloatOrNull() } ?: return@mapNotNull null
+                        if (gains.size == 10) Triple(n, note, gains) else null
+                    } ?: emptyList()
+                }
+            }.getOrDefault(emptyList())
+        )
+    }
+    fun persistCustomPresets(list: List<Triple<String, String, List<Float>>>) {
+        customPresets = list
+        runCatching {
+            customPresetsFile.parentFile?.mkdirs()
+            val arr = kotlinx.serialization.json.buildJsonArray {
+                list.forEach { (n, note, g) ->
+                    add(kotlinx.serialization.json.buildJsonObject {
+                        put("name", kotlinx.serialization.json.JsonPrimitive(n))
+                        put("note", kotlinx.serialization.json.JsonPrimitive(note))
+                        put("gains", kotlinx.serialization.json.buildJsonArray { g.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+                    })
+                }
+            }
+            customPresetsFile.writeText(arr.toString(), Charsets.UTF_8)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -101,7 +147,7 @@ fun Equalizer10BandPopover(
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
                                 ) {
                                     Text(
-                                        "Spatial Audio",
+                                        "Surround Sound",
                                         color = Color.White.copy(alpha = 0.92f),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -141,6 +187,39 @@ fun Equalizer10BandPopover(
                             onDismissRequest = { presetMenuOpen = false },
                             modifier = Modifier.background(Color(0xF51F1F28)),
                         ) {
+                            customPresets.forEach { (name, note, curve) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    "★ $name",
+                                                    color = if (session.eqPreset == name) AppleRed else Color(0xFF34D399),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 13.sp,
+                                                )
+                                                if (note.isNotBlank()) {
+                                                    Text(note, color = Color(0xFF9898A2), fontSize = 10.sp)
+                                                }
+                                            }
+                                            Text(
+                                                "✕",
+                                                color = Color(0xFFFF6961),
+                                                fontSize = 12.sp,
+                                                modifier = Modifier
+                                                    .padding(start = 8.dp)
+                                                    .clickable { persistCustomPresets(customPresets.filterNot { it.first == name }) },
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        presetMenuOpen = false
+                                        session.eqPreset = name
+                                        session.eq10Gains = curve
+                                        onApplyEq(name, curve, session.eqPreamp)
+                                    },
+                                )
+                            }
                             EQ_10_PRESETS.forEach { (name, curve) ->
                                 DropdownMenuItem(
                                     text = {
@@ -162,6 +241,21 @@ fun Equalizer10BandPopover(
                         }
                     }
 
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AppleRed.copy(alpha = 0.20f))
+                            .border(0.75.dp, AppleRed.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable {
+                                customPresetName = ""
+                                customPresetNote = ""
+                                saveDialogOpen = true
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                    ) {
+                        Text(uiText("+ บันทึก", "+ Save"), color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     IconButton(
                         onClick = {
                             val flat = EQ_10_PRESETS["Flat"] ?: List(10) { 0f }
@@ -179,6 +273,55 @@ fun Equalizer10BandPopover(
                         modifier = Modifier.size(32.dp).pcHoverHighlight(CircleShape),
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close EQ", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
+            if (saveDialogOpen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = customPresetName,
+                        onValueChange = { customPresetName = it },
+                        placeholder = { Text(uiText("ชื่อพรีเซ็ต (เช่น เบสกลางคืน)", "Preset name"), fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                    )
+                    OutlinedTextField(
+                        value = customPresetNote,
+                        onValueChange = { customPresetNote = it },
+                        placeholder = { Text(uiText("โน้ตไว้เพื่ออะไร (ไม่บังคับ)", "Purpose note (optional)"), fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                    )
+                    Button(
+                        onClick = {
+                            val clean = customPresetName.trim()
+                            if (clean.isNotEmpty()) {
+                                val next = customPresets.filterNot { it.first.equals(clean, true) } +
+                                    Triple(clean, customPresetNote.trim(), session.eq10Gains.toList())
+                                persistCustomPresets(next)
+                                session.eqPreset = clean
+                                saveDialogOpen = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AppleRed),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(uiText("บันทึก", "Save"), color = Color.White, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { saveDialogOpen = false }) {
+                        Text(uiText("ยกเลิก", "Cancel"), color = Color(0xFFAEAEB8), fontSize = 12.sp)
                     }
                 }
             }
@@ -248,6 +391,11 @@ fun Equalizer10BandPopover(
             }
 
             // Main Graphic EQ Area: Preamp + 10 Bands + Connected Frequency Curve
+            var selectedBandIdx by remember { mutableStateOf(0) }
+            val eqFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) {
+                runCatching { eqFocusRequester.requestFocus() }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,6 +403,55 @@ fun Equalizer10BandPopover(
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0x550C0C12))
                     .border(0.75.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                    .focusRequester(eqFocusRequester)
+                    .focusable()
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        val step = if (ev.isShiftPressed) 0.1f else 1.0f
+                        when (ev.key) {
+                            Key.DirectionUp -> {
+                                if (selectedBandIdx == -1) {
+                                    val next = ((session.eqPreamp + step).coerceIn(-12f, 12f) * 10f).toInt() / 10f
+                                    session.eqPreamp = next
+                                    onApplyEq(session.eqPreset, session.eq10Gains, next)
+                                } else {
+                                    val updated = session.eq10Gains.toMutableList()
+                                    while (updated.size < 10) updated.add(0f)
+                                    val cur = updated[selectedBandIdx]
+                                    updated[selectedBandIdx] = kotlin.math.round(((cur + step).coerceIn(-12f, 12f)) * 10f) / 10f
+                                    session.eq10Gains = updated
+                                    session.eqPreset = "Custom"
+                                    onApplyEq("Custom", updated, session.eqPreamp)
+                                }
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                if (selectedBandIdx == -1) {
+                                    val next = ((session.eqPreamp - step).coerceIn(-12f, 12f) * 10f).toInt() / 10f
+                                    session.eqPreamp = next
+                                    onApplyEq(session.eqPreset, session.eq10Gains, next)
+                                } else {
+                                    val updated = session.eq10Gains.toMutableList()
+                                    while (updated.size < 10) updated.add(0f)
+                                    val cur = updated[selectedBandIdx]
+                                    updated[selectedBandIdx] = kotlin.math.round(((cur - step).coerceIn(-12f, 12f)) * 10f) / 10f
+                                    session.eq10Gains = updated
+                                    session.eqPreset = "Custom"
+                                    onApplyEq("Custom", updated, session.eqPreamp)
+                                }
+                                true
+                            }
+                            Key.DirectionLeft -> {
+                                selectedBandIdx = (selectedBandIdx - 1).coerceAtLeast(-1)
+                                true
+                            }
+                            Key.DirectionRight -> {
+                                selectedBandIdx = (selectedBandIdx + 1).coerceAtMost(9)
+                                true
+                            }
+                            else -> false
+                        }
+                    }
                     .padding(horizontal = 14.dp, vertical = 14.dp),
             ) {
                 Row(
@@ -275,10 +472,12 @@ fun Equalizer10BandPopover(
 
                     // Preamp vertical fader
                     VerticalEqSlider(
-                        label = "Preamp",
+                        label = if (selectedBandIdx == -1) "Preamp •" else "Preamp",
                         dbValue = session.eqPreamp,
                         accentColor = Color(0xFF0A84FF),
                         onChange = { v ->
+                            selectedBandIdx = -1
+                            runCatching { eqFocusRequester.requestFocus() }
                             session.eqPreamp = v
                             onApplyEq(session.eqPreset, session.eq10Gains, v)
                         },
@@ -305,10 +504,12 @@ fun Equalizer10BandPopover(
                             EQ_10_FREQS.forEachIndexed { idx, freq ->
                                 val db = session.eq10Gains.getOrElse(idx) { 0f }
                                 VerticalEqSlider(
-                                    label = freq,
+                                    label = if (selectedBandIdx == idx) "$freq •" else freq,
                                     dbValue = db,
                                     accentColor = AppleRed,
                                     onChange = { v ->
+                                        selectedBandIdx = idx
+                                        runCatching { eqFocusRequester.requestFocus() }
                                         val updated = session.eq10Gains.toMutableList()
                                         while (updated.size < 10) updated.add(0f)
                                         updated[idx] = v

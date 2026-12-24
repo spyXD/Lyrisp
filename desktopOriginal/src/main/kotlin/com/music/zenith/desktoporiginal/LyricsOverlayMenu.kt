@@ -100,24 +100,25 @@ fun OverlayMenuRow(
 }
 
 /**
- * 3-Row Independent Lyrics Overlay Menu (`文A`):
+ * 4-Row Independent Lyrics Overlay Menu (`文A`):
  * 1) Show / Hide Pronunciation (Left = Toggle, Right = Choose Pronunciation Provider)
  * 2) Show / Hide Translation (Left = Toggle, Right = Choose Translation Provider)
  * 3) Lyrics by [Current Provider] (Click Left or Right = Choose Primary Lyrics Provider)
+ * 4) Sync Lyrics Timing (Opens interactive line/word tap timing editor + DB upload)
  */
 @Composable
 fun LyricsOverlayMenuPopup(
     session: ZenithSessionState,
     haze: HazeState,
+    onOpenSyncEditor: (() -> Unit)? = null,
 ) {
-    FrostedPopover(haze, width = 282.dp) {
+    FrostedPopover(haze, width = 286.dp) {
         OverlayMenuRow(
             icon = Icons.Rounded.RecordVoiceOver,
             title = if (session.showPronunciation) "Hide Pronunciation" else "Show Pronunciation",
             subtitle = "${session.lyricsPrefs.pronunciationProvider.label} · คลิกขวาเลือกค่าย",
             onLeftClick = {
                 session.showPronunciation = !session.showPronunciation
-                session.closeOverlays()
             },
             onRightClick = {
                 session.closeOverlays()
@@ -132,7 +133,6 @@ fun LyricsOverlayMenuPopup(
             subtitle = "${session.activeTranslatorLabel ?: session.lyricsPrefs.translationProvider.label} · คลิกขวาเลือกค่าย/ภาษา",
             onLeftClick = {
                 session.showTranslation = !session.showTranslation
-                session.closeOverlays()
             },
             onRightClick = {
                 session.closeOverlays()

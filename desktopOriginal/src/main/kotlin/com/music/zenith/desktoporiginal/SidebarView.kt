@@ -107,7 +107,7 @@ fun SidebarView(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.ViewSidebar,
-                        contentDescription = "Collapse Sidebar",
+                        contentDescription = uiText("ยุบแถบด้านข้าง", "Collapse Sidebar"),
                         tint = Color.White.copy(alpha = 0.82f),
                         modifier = Modifier.size(18.dp),
                     )
@@ -134,7 +134,7 @@ fun SidebarView(
             SidebarNavItem("${uiText("อีควอไลเซอร์", "Equalizer")} (${session.eqPreset})", Icons.Rounded.Equalizer, session.activeOverlay == ActiveOverlay.EQ_10BAND) {
                 session.toggleOverlay(ActiveOverlay.EQ_10BAND)
             }
-            SidebarNavItem("Audio Pipeline", Icons.Rounded.GraphicEq, false) {
+            SidebarNavItem(uiText("เส้นทางสัญญาณเสียง", "Audio Pipeline"), Icons.Rounded.GraphicEq, false) {
                 session.closeOverlays()
                 session.showPipelineDialog = true
             }
@@ -172,7 +172,7 @@ fun SidebarView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = if (session.showSettingsDialog) AppleRed else Color.White, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Settings, contentDescription = uiText("การตั้งค่า", "Settings"), tint = if (session.showSettingsDialog) AppleRed else Color.White, modifier = Modifier.size(18.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(uiText("การตั้งค่า", "Settings"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -184,7 +184,7 @@ fun SidebarView(
                         val statusLabel = when {
                             !session.engineConnected -> uiText("กำลังเริ่ม Engine...", "Starting Engine...")
                             !session.engineWarmupReady -> "${session.engineWarmupStage} ${(session.engineWarmupProgress * 100).toInt()}%"
-                            else -> "${session.pcSettings.performanceProfile.label} · ${session.deviceName.uppercase()}"
+                            else -> "${session.pcSettings.performanceProfile.localizedLabel()} · ${session.deviceName.uppercase()}"
                         }
                         Box(
                             modifier = Modifier
@@ -324,7 +324,7 @@ fun FloatingCenterNavPill(
             ) {
                 Icon(
                     Icons.AutoMirrored.Rounded.ViewSidebar,
-                    contentDescription = "Open Sidebar",
+                    contentDescription = uiText("เปิดแถบด้านข้าง", "Open Sidebar"),
                     tint = Color.White,
                     modifier = Modifier.size(18.dp),
                 )

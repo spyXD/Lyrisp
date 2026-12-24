@@ -73,12 +73,42 @@ GEMINI_FLASH_LITE_MODELS = (
 )
 DEFAULT_TELEMETRY_API_BASE = "https://lyrisp.vercel.app/api"
 SPATIAL_LAYOUT_PROFILES: dict[str, tuple[float, float]] = {
-    "2.1": (1.35, 0.90),
-    "3.1": (1.65, 0.88),
-    "4.1": (1.95, 0.85),
-    "5.1": (2.25, 0.83),
-    "7.1": (2.60, 0.80),
+    "auto": (1.55, 0.90),
+    "headphones": (1.55, 0.90),
+    "laptop": (1.72, 0.92),
+    "5.1": (2.15, 0.84),
+    "7.1": (2.55, 0.80),
 }
+_LEGACY_SPATIAL_LAYOUT_MAP: dict[str, str] = {
+    "auto": "auto",
+    "headphones": "headphones",
+    "laptop": "laptop",
+    "speakers": "laptop",
+    "5.1": "5.1",
+    "7.1": "7.1",
+    "2.1": "laptop",
+    "3.1": "auto",
+    "4.1": "auto",
+}
+_HEADPHONE_KEYWORDS = (
+    "headphone",
+    "headset",
+    "earphone",
+    "earbud",
+    "airpod",
+    "buds",
+    "iem",
+    "wh-1000",
+    "wf-1000",
+    "hyperx",
+    "arctis",
+    "cloud",
+    "ath-",
+    "dt 770",
+    "dt 990",
+    "hd 6",
+    "beats",
+)
 AUDIO_QUALITY_FORMATS: dict[str, str] = {
     "low": "bestaudio[abr<=96]/bestaudio",
     "medium": "bestaudio[abr<=160]/bestaudio",
@@ -381,23 +411,51 @@ def decode(path: Path) -> np.ndarray:
 # --------------------------------------------------------------------------- #
 # AI: stems + beats
 # --------------------------------------------------------------------------- #
-def detect_best_device() -> tuple[object, str]:
+def _estimate_npu_tops(name: str = "") -> float:
+    """Estimates NPU INT8 TOPS from device/CPU name for >= 40 TOPS gating."""
+    low = (name or "").lower()
+    if any(k in low for k in ("ai boost", "lunar lake", "arrow lake", "core ultra 2")):
+        return 48.0
+    if any(k in low for k in ("xdna2", "ryzen ai 3", "strix")):
+        return 50.0
+    if any(k in low for k in ("hexagon", "snapdragon x")):
+        return 45.0
+    if any(k in low for k in ("xdna", "ryzen 7", "ryzen 8", "meteor lake", "core ultra 1")):
+        return 11.0
+    return 0.0
+
+
+def detect_best_device():
     """
-    Hardware priority lock:
-    1. dGPU / eGPU (NVIDIA CUDA)
-    2. Apple Silicon GPU (MPS)
-    3. NPU (Intel OpenVINO / DirectML)
-    4. iGPU (Windows DirectML)
-    5. CPU fallback (e.g., Intel MacBook Pro 2017)
+    Hardware priority for AI Stem Separation & CUE-DETR:
+    1. NPU (if runnable NPU backend & >= 40 TOPS INT8 / >= 10 TFLOPS FP16)
+    2. GPU: CUDA (NVIDIA dGPU) -> MPS (Apple Silicon) -> DirectML (iGPU/eGPU)
+    3. CPU fallback
     """
     if torch is None:
         return "cpu", "Standard DSP (CPU)"
+
+    # 1. NPU first (only if runnable via DirectML NPU adapter & >= 40 TOPS INT8)
+    try:
+        import torch_directml  # type: ignore
+
+        cnt = torch_directml.device_count() if hasattr(torch_directml, "device_count") else 1
+        for idx in range(max(1, cnt)):
+            dml_name = str(torch_directml.device_name(idx)) if hasattr(torch_directml, "device_name") else ""
+            low_name = dml_name.lower()
+            if any(k in low_name for k in ("npu", "neural", "ai boost", "xdna", "hexagon")):
+                tops = _estimate_npu_tops(dml_name)
+                if tops >= 40.0:
+                    return torch_directml.device(idx), f"NPU ({dml_name} · {int(tops)} TOPS)"
+    except Exception:
+        pass
+
+    # 2. GPU: CUDA -> MPS -> DirectML (iGPU/eGPU)
     if torch.cuda.is_available():
         name = torch.cuda.get_device_name(0)
         return "cuda", f"CUDA ({name})"
     if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
         return "mps", "MPS (Apple Silicon)"
-    # Try DirectML (covers AMD/Intel eGPU, iGPU, and DirectML-capable accelerators on Windows)
     try:
         import torch_directml  # type: ignore
 
@@ -406,7 +464,8 @@ def detect_best_device() -> tuple[object, str]:
         return dml, f"DirectML ({dml_name})"
     except Exception:
         pass
-    # Detect OpenVINO NPU presence for diagnostics (Demucs falls back to CPU unless exported)
+
+    # 3. CPU fallback (with OpenVINO NPU diagnostic if present)
     try:
         import openvino as ov  # type: ignore
 
@@ -664,6 +723,9 @@ _upgrade_state = {
     "running": False,
     "progress": 0.0,
     "stage": "",
+    "speed_text": "",
+    "eta_text": "",
+    "logs": [],
     "error": None,
 }
 _llm_setup_state = {
@@ -817,9 +879,14 @@ def _normalized_bpm_ratio(bpm_a: float, bpm_b: float) -> float:
 
 
 def _estimate_key_and_energy(mix: np.ndarray) -> tuple[int, float]:
-    """Lightweight 12-bin FFT chroma peak (0..11) + normalized RMS energy (0..1)."""
+    key_idx, energy, _ = _estimate_audio_profile(mix)
+    return key_idx, energy
+
+
+def _estimate_audio_profile(mix: np.ndarray) -> tuple[int, float, float]:
+    """Lightweight 12-bin FFT chroma peak (0..11), normalized RMS energy (0..1), and valence/mood proxy (0..1)."""
     if mix is None or len(mix) < 4096:
-        return -1, 0.5
+        return -1, 0.5, 0.5
     try:
         mono = mix[::4].mean(axis=1).astype(np.float32)
         rms = float(np.sqrt(np.mean(mono * mono) + 1e-12))
@@ -838,13 +905,32 @@ def _estimate_key_and_energy(mix: np.ndarray) -> tuple[int, float]:
         vf = freqs[valid]
         midi = np.round(69.0 + 12.0 * np.log2(vf / 440.0)).astype(np.int32) % 12
         win = np.hanning(n_fft).astype(np.float32)
+        centroid_sum = 0.0
+        centroid_count = 0
         for pos in range(0, len(seg) - n_fft + 1, hop):
             mag = np.abs(np.fft.rfft(seg[pos:pos + n_fft] * win))[valid]
             np.add.at(chroma, midi, mag)
+            mag_sum = float(np.sum(mag))
+            if mag_sum > 1e-9:
+                centroid_sum += float(np.sum(vf * mag) / mag_sum)
+                centroid_count += 1
         key_idx = int(np.argmax(chroma)) if float(np.max(chroma)) > 0.0 else -1
-        return key_idx, round(energy, 4)
+        # Valence proxy: combine major-vs-minor third brightness with spectral centroid
+        brightness = 0.5
+        if centroid_count > 0:
+            mean_centroid = centroid_sum / centroid_count
+            brightness = float(np.clip((mean_centroid - 350.0) / 1150.0, 0.0, 1.0))
+        major_bias = 0.5
+        if key_idx >= 0:
+            maj_3 = float(chroma[(key_idx + 4) % 12])
+            min_3 = float(chroma[(key_idx + 3) % 12])
+            denom = maj_3 + min_3
+            if denom > 1e-9:
+                major_bias = float(np.clip(maj_3 / denom, 0.0, 1.0))
+        valence = float(np.clip(0.55 * brightness + 0.45 * major_bias, 0.0, 1.0))
+        return key_idx, round(energy, 4), round(valence, 4)
     except Exception:
-        return -1, 0.5
+        return -1, 0.5, 0.5
 
 
 def _load_automix_model() -> Optional[dict]:
@@ -924,6 +1010,7 @@ class Track:
     outro_cue: int = 0
     key_idx: int = -1
     energy: float = 0.5
+    valence: float = 0.5
     source_quality: str = "high"
     source_format: str = "Opus / WebM"
     source_bitrate_kbps: int = 160
@@ -948,6 +1035,8 @@ class Player:
         self.deck_a: Optional[Track] = None
         self.deck_b: Optional[Track] = None
         self.next_id: Optional[str] = None
+        self.ended_id: Optional[str] = None
+        self._eof_wait_since: float = 0.0
         self.preload_ids: list[str] = []
         self.pos_a = 0
         self.pos_b = 0.0
@@ -969,7 +1058,12 @@ class Player:
         self.vocal_volume = 1.0
         self.master_volume = 1.0
         self.spatial_enabled = False
-        self.spatial_layout: str = "5.1"
+        self.spatial_layout: str = "auto"
+        self._detected_spatial_mode: str = "headphones"
+        self._detected_output_channels: int = 2
+        self._detected_spatial_reason: str = "2-channel stereo output"
+        self._binaural_delay_buf = np.zeros((16, 2), dtype=np.float32)
+        self.bass_energy: float = 0.0
         self.audio_quality: str = "high"
         self.source_quality: str = "high"
         self.eq_preset = "Flat"
@@ -995,6 +1089,49 @@ class Player:
         self.stream, self.output_device_id, self.stream_samplerate, self.output_device_name = (
             self._open_stream_with_fallback(None)
         )
+        self._refresh_detected_spatial_profile()
+
+    @staticmethod
+    def _detect_spatial_profile(device_id: Optional[int], fallback_name: str = "") -> tuple[str, int, str]:
+        try:
+            devices = sd.query_devices()
+            dev_info = None
+            if device_id is not None and 0 <= device_id < len(devices):
+                dev_info = devices[device_id]
+            else:
+                def_out = sd.default.device[1]
+                if def_out is not None and 0 <= def_out < len(devices):
+                    dev_info = devices[def_out]
+            if dev_info is not None:
+                name = str(dev_info.get("name", fallback_name)).strip()
+                max_ch = int(dev_info.get("max_output_channels", 2) or 2)
+            else:
+                name = fallback_name
+                max_ch = 2
+            low = name.lower()
+            if any(k in low for k in _HEADPHONE_KEYWORDS):
+                return "headphones", max_ch, f"Headphones detected ({name or '2ch'})"
+            if max_ch >= 8:
+                return "7.1", max_ch, f"{max_ch}-channel surround output detected"
+            if max_ch >= 6:
+                return "5.1", max_ch, f"{max_ch}-channel surround output detected"
+            return "laptop", max(2, max_ch), f"Laptop / Speakers detected ({name or '2ch'})"
+        except Exception:
+            return "headphones", 2, "Default 2-channel binaural stage"
+
+    def _refresh_detected_spatial_profile(self) -> None:
+        mode, ch, reason = self._detect_spatial_profile(self.output_device_id, self.output_device_name)
+        with self.lock:
+            self._detected_spatial_mode = mode
+            self._detected_output_channels = ch
+            self._detected_spatial_reason = reason
+
+    def _effective_spatial_mode_locked(self) -> str:
+        if self.spatial_layout == "auto":
+            return self._detected_spatial_mode
+        if self.spatial_layout in SPATIAL_LAYOUT_PROFILES:
+            return self.spatial_layout
+        return self._detected_spatial_mode
 
     def _cleanup_worker(self) -> None:
         while True:
@@ -1030,16 +1167,34 @@ class Player:
         return "System Audio"
 
     def _try_open_stream(self, device_id: Optional[int], samplerate: int) -> sd.OutputStream:
-        s = sd.OutputStream(
-            samplerate=samplerate,
-            channels=2,
-            blocksize=BLOCK_SIZE,
-            dtype="float32",
-            device=device_id,
-            callback=self._callback,
-        )
-        s.start()
-        return s
+        want_ch = 2
+        try:
+            devices = sd.query_devices()
+            d_info = devices[device_id] if (device_id is not None and 0 <= device_id < len(devices)) else sd.query_devices(kind="output")
+            max_ch = int(d_info.get("max_output_channels", 2) or 2)
+            if max_ch >= 8:
+                want_ch = 8
+            elif max_ch >= 6:
+                want_ch = 6
+        except Exception:
+            want_ch = 2
+        for ch_try in ([want_ch, 6, 2] if want_ch == 8 else ([6, 2] if want_ch == 6 else [2])):
+            try:
+                s = sd.OutputStream(
+                    samplerate=samplerate,
+                    channels=ch_try,
+                    blocksize=BLOCK_SIZE,
+                    dtype="float32",
+                    device=device_id,
+                    callback=self._callback,
+                )
+                s.start()
+                self.stream_channels = ch_try
+                return s
+            except Exception:
+                if ch_try == 2:
+                    raise
+        raise RuntimeError("Failed to open output stream")
 
     def _open_stream_with_fallback(
         self, requested_id: Optional[int]
@@ -1144,7 +1299,8 @@ class Player:
                 old_stream.close()
             except Exception:
                 pass
-        log(f"Audio output switched to: {resolved_name} (id={actual_id}, {actual_sr} Hz)")
+        self._refresh_detected_spatial_profile()
+        log(f"Audio output switched to: {resolved_name} (id={actual_id}, {actual_sr} Hz, auto_spatial={self._detected_spatial_mode})")
         return resolved_name
 
     def shutdown(self) -> None:
@@ -1431,7 +1587,7 @@ class Player:
     def _beats(self, t: Track) -> None:
         try:
             bpm, beats = analyze_beats(t.mix)
-            key_idx, energy = _estimate_key_and_energy(t.mix)
+            key_idx, energy, valence = _estimate_audio_profile(t.mix)
             dur = t.duration_sec
             intro = float(beats[beats >= 1.0][0]) if np.any(beats >= 1.0) else 0.0
             target = max(0.0, dur - 24.0)
@@ -1441,6 +1597,7 @@ class Player:
                 t.beats = beats
                 t.key_idx = key_idx
                 t.energy = energy
+                t.valence = valence
                 if t.cue_source == "beat":
                     t.intro_cue = int(min(intro, 8.0) * SAMPLE_RATE)
                     t.outro_cue = int(outro * SAMPLE_RATE)
@@ -1641,6 +1798,8 @@ class Player:
                 raise ValueError("track not playable yet")
             self.deck_a, self.pos_a = t, 0
             self.deck_b, self.next_id = None, next_id
+            self.ended_id = None
+            self._eof_wait_since = 0.0
             self.mixing, self.mix_progress = False, 0
             self._active_mix_meta = None
             self.source_quality = t.source_quality
@@ -1661,6 +1820,8 @@ class Player:
             if sing_active or a is None or not a.playable or not self.is_playing or a.track_id == track_id:
                 self.deck_a, self.pos_a = t, 0
                 self.deck_b, self.next_id = None, None
+                self.ended_id = None
+                self._eof_wait_since = 0.0
                 self.mixing, self.mix_progress, self.mix_rate_b = False, 0, 1.0
                 self._active_mix_meta = None
                 self.source_quality = t.source_quality
@@ -1671,19 +1832,27 @@ class Player:
             if self.mixing and self.deck_b is not None and self.deck_b.track_id == track_id:
                 return
 
+            self.ended_id = None
+            self._eof_wait_since = 0.0
             fallback_cue = t.intro_cue if t.intro_cue < 8 * SAMPLE_RATE else 0
             self._start_mix_locked(a, t, duration_sec, fallback_cue)
             log(f"FORCED MIX ({self.mix_len / SAMPLE_RATE:.1f}s): {a.title} -> {t.title}")
         self._cleanup_event.set()
 
-    def set_next(self, track_id: str) -> None:
+    def set_next(self, track_id: Optional[str]) -> None:
         with self.lock:
+            if not track_id:
+                if not self.mixing:
+                    self.next_id = None
+                    self.deck_b = None
+                return
             if self.mixing or (self.deck_a and self.deck_a.track_id == track_id):
                 return
             if self.deck_b and self.deck_b.track_id == track_id:
+                self.next_id = track_id
                 return
             self.next_id = track_id
-            self.deck_b = None
+            self.deck_b = self.tracks.get(track_id)
 
     # ---- audio ------------------------------------------------------------ #
     @staticmethod
@@ -1721,6 +1890,8 @@ class Player:
         was_mixing = self.mixing
         self.deck_a, self.pos_a = self.deck_b, int(round(self.pos_b)) if was_mixing else 0
         self.deck_b, self.next_id, self.pos_b = None, None, 0.0
+        self.ended_id = None
+        self._eof_wait_since = 0.0
         self.mixing, self.mix_progress, self.mix_rate_b = False, 0, 1.0
         if was_mixing:
             self.mix_completed_seq += 1
@@ -1728,6 +1899,8 @@ class Player:
             self._active_mix_meta = None
         if self.deck_a is not None:
             self.source_quality = self.deck_a.source_quality
+        else:
+            self.is_playing = False
         if old is not None:
             self._cleanup_event.set()
 
@@ -1827,11 +2000,13 @@ class Player:
             return np.zeros((0, 2), dtype=np.float32)
         a = self.deck_a
         if not self.is_playing or a is None or not a.playable:
+            self.bass_energy *= 0.72
             return None
-        if self.deck_b is None and self.next_id and self.next_id != a.track_id:
-            self.deck_b = self.tracks.get(self.next_id)
+        if not self.mixing and self.next_id and self.next_id != a.track_id:
+            if self.deck_b is None or self.deck_b.track_id != self.next_id:
+                self.deck_b = self.tracks.get(self.next_id)
         b = self.deck_b
-        b_ok = b is not None and b.playable
+        b_ok = b is not None and b.playable and b.error is None
 
         self._vg += (self.vocal_volume - self._vg) * 0.2
         self._mv += (self.master_volume - self._mv) * 0.2
@@ -1876,21 +2051,68 @@ class Player:
             else:
                 mixed = head
         else:
+            if self.mixing:
+                self.mixing = False
+                self.mix_progress = 0
+                self.mix_rate_b = 1.0
+                self._active_mix_meta = None
             if self.pos_a >= a.num_samples:
                 if b_ok:
                     self._promote()
-                elif b is None and not self.next_id:
+                    a = self.deck_a
+                    if a is not None and a.playable:
+                        mixed = self._render(a, self.pos_a, frames, vg, 1.0, 1.0, 1.0)
+                        self.pos_a += frames
+                    else:
+                        self.is_playing = False
+                        self.bass_energy = 0.0
+                        return None
+                else:
+                    b_loading = (b is not None and not b.playable and b.error is None)
+                    if b_loading:
+                        now_m = time.monotonic()
+                        if self._eof_wait_since <= 0.0:
+                            self._eof_wait_since = now_m
+                        if (now_m - self._eof_wait_since) < 2.5:
+                            self.bass_energy *= 0.8
+                            return None  # brief grace wait while deck_b finishes decoding
                     self.is_playing = False
-                return None  # waiting for the next track to load
-            mixed = self._render(a, self.pos_a, frames, vg, 1.0, 1.0, 1.0)
-            self.pos_a += frames
+                    self.ended_id = a.track_id
+                    self._eof_wait_since = 0.0
+                    self.bass_energy = 0.0
+                    return None
+            else:
+                self._eof_wait_since = 0.0
+                mixed = self._render(a, self.pos_a, frames, vg, 1.0, 1.0, 1.0)
+                self.pos_a += frames
 
         if self.spatial_enabled:
-            side_gain, out_scale = SPATIAL_LAYOUT_PROFILES.get(self.spatial_layout, (2.25, 0.83))
-            mid = 0.5 * (mixed[:, 0] + mixed[:, 1])
-            side = 0.5 * (mixed[:, 0] - mixed[:, 1]) * side_gain
-            mixed[:, 0] = (mid + side) * out_scale
-            mixed[:, 1] = (mid - side) * out_scale
+            effective_mode = self._effective_spatial_mode_locked()
+            if effective_mode == "headphones" and len(mixed) >= 1:
+                n_blk = len(mixed)
+                buf = np.vstack([self._binaural_delay_buf, mixed])
+                self._binaural_delay_buf = buf[-16:].copy()
+                # Exact causal 14-sample (~0.32ms) ITD delay with 5-tap warm low-pass crossfeed (zero block-edge clicks)
+                d_pad = buf[:n_blk + 4]
+                warm_cross = (
+                    0.12 * d_pad[:-4]
+                    + 0.22 * d_pad[1:-3]
+                    + 0.32 * d_pad[2:-2]
+                    + 0.22 * d_pad[3:-1]
+                    + 0.12 * d_pad[4:]
+                )
+                mid = 0.5 * (mixed[:, 0] + mixed[:, 1])
+                side = 0.5 * (mixed[:, 0] - mixed[:, 1]) * 1.45
+                l_stage = mid + side
+                r_stage = mid - side
+                mixed[:, 0] = (l_stage + 0.15 * warm_cross[:, 1]) * 0.88
+                mixed[:, 1] = (r_stage + 0.15 * warm_cross[:, 0]) * 0.88
+            else:
+                side_gain, out_scale = SPATIAL_LAYOUT_PROFILES.get(effective_mode, (2.15, 0.84))
+                mid = 0.5 * (mixed[:, 0] + mixed[:, 1])
+                side = 0.5 * (mixed[:, 0] - mixed[:, 1]) * side_gain
+                mixed[:, 0] = (mid + side) * out_scale
+                mixed[:, 1] = (mid - side) * out_scale
 
         # Vectorized C-speed 10-Band Biquad IIR Filter Cascade (scipy.signal.sosfilt) + Auto Headroom + Soft Limiter
         sos = self._eq_sos
@@ -1903,6 +2125,15 @@ class Player:
             mixed = y64.astype(np.float32, copy=False)
 
         mixed *= mv
+        if len(mixed) >= 64:
+            sub_mono = 0.5 * (mixed[::4, 0] + mixed[::4, 1])
+            if len(sub_mono) >= 32:
+                spec = np.abs(np.fft.rfft(sub_mono))
+                lo = spec[1:min(5, len(spec))]
+                raw_bass = float(np.mean(lo) / max(1.0, len(sub_mono) * 0.22)) if len(lo) > 0 else 0.0
+                raw_bass = min(1.0, max(0.0, raw_bass))
+                alpha_b = 0.45 if raw_bass > self.bass_energy else 0.22
+                self.bass_energy = self.bass_energy * (1.0 - alpha_b) + raw_bass * alpha_b
         peak = float(np.max(np.abs(mixed)))
         if peak > 0.92:
             abs_m = np.abs(mixed)
@@ -1913,6 +2144,27 @@ class Player:
             ).astype(np.float32, copy=False)
         return np.clip(mixed, -0.98, 0.98)
 
+    @staticmethod
+    def _write_out_channels(outdata: np.ndarray, lr_pcm: np.ndarray, n: int) -> None:
+        ch = outdata.shape[1]
+        if ch <= 2:
+            outdata[:n, :2] = lr_pcm[:n, :2]
+            return
+        L = lr_pcm[:n, 0]
+        R = lr_pcm[:n, 1]
+        mid = 0.5 * (L + R)
+        side_l = L - mid * 0.45
+        side_r = R - mid * 0.45
+        outdata[:n, 0] = L * 0.90
+        outdata[:n, 1] = R * 0.90
+        outdata[:n, 2] = mid * 0.65          # Center
+        outdata[:n, 3] = mid * 0.45          # LFE (.1)
+        outdata[:n, 4] = side_l * 0.72       # Rear Left
+        outdata[:n, 5] = side_r * 0.72       # Rear Right
+        if ch >= 8:
+            outdata[:n, 6] = side_l * 0.58   # Side Left (7.1)
+            outdata[:n, 7] = side_r * 0.58   # Side Right (7.1)
+
     def _callback(self, outdata, frames, time_info, status) -> None:
         outdata.fill(0.0)
         with self.lock:
@@ -1920,7 +2172,7 @@ class Player:
             if sr == SAMPLE_RATE:
                 pcm = self._render_pcm_locked(frames)
                 if pcm is not None:
-                    outdata[:len(pcm)] = pcm
+                    self._write_out_channels(outdata, pcm, len(pcm))
                 return
 
             # Smooth continuous sample-rate conversion when hardware WASAPI stream runs at 48000 Hz
@@ -1938,8 +2190,11 @@ class Player:
             self._resamp_prev = pcm[-1].copy()
             x_src = np.arange(len(src), dtype=np.float32)
             x_out = np.linspace(0.0, float(len(src) - 1), frames, endpoint=False, dtype=np.float32)
-            outdata[:, 0] = np.interp(x_out, x_src, src[:, 0])
-            outdata[:, 1] = np.interp(x_out, x_src, src[:, 1])
+            lr = np.column_stack((
+                np.interp(x_out, x_src, src[:, 0]),
+                np.interp(x_out, x_src, src[:, 1]),
+            )).astype(np.float32, copy=False)
+            self._write_out_channels(outdata, lr, frames)
 
 
 # --------------------------------------------------------------------------- #
@@ -2061,6 +2316,25 @@ def get_outputs():
     return {"active": player.output_device_name, "devices": player.list_outputs()}
 
 
+@app.get("/spatial_info")
+def get_spatial_info():
+    player._refresh_detected_spatial_profile()
+    with player.lock:
+        selected = player.spatial_layout
+        detected = player._detected_spatial_mode
+        effective = player._effective_spatial_mode_locked()
+        return {
+            "enabled": player.spatial_enabled,
+            "selected_layout": selected,
+            "effective_layout": effective,
+            "detected_layout": detected,
+            "output_device": player.output_device_name,
+            "output_channels": player._detected_output_channels,
+            "detection_reason": player._detected_spatial_reason,
+            "available_layouts": list(SPATIAL_LAYOUT_PROFILES.keys()),
+        }
+
+
 @app.post("/output")
 def select_output(req: OutputReq):
     try:
@@ -2120,10 +2394,19 @@ def status():
             else {"low": 64, "medium": 128, "high": 160}.get(audio_quality, 160)
         )
         measured_lufs = a.loudness_lufs if a is not None else None
+        effective_spatial = player._effective_spatial_mode_locked()
+        detected_spatial = player._detected_spatial_mode
+        out_channels = player._detected_output_channels
+        spatial_reason = player._detected_spatial_reason
         stereo_expand_pct = (
-            int(round(SPATIAL_LAYOUT_PROFILES.get(spatial_layout, (2.25, 0.83))[0] * 100))
+            int(round(SPATIAL_LAYOUT_PROFILES.get(effective_spatial, (1.45, 0.90))[0] * 100))
             if spatial_enabled
             else 100
+        )
+        spatial_channels_label = (
+            f"Surround Auto ({effective_spatial})"
+            if spatial_enabled and spatial_layout == "auto"
+            else (f"Surround ({effective_spatial})" if spatial_enabled else "Stereo")
         )
         payload = {
             "device": separator.device_label,
@@ -2147,6 +2430,9 @@ def status():
             "upgrade_running": bool(_upgrade_state["running"]),
             "upgrade_progress": float(_upgrade_state["progress"]),
             "upgrade_stage": str(_upgrade_state["stage"]),
+            "upgrade_speed": str(_upgrade_state.get("speed_text", "")),
+            "upgrade_eta": str(_upgrade_state.get("eta_text", "")),
+            "upgrade_logs": list(_upgrade_state.get("logs", [])),
             "upgrade_error": _upgrade_state.get("error"),
             "warmup_progress": float(_warmup_state.get("progress", 0.0)),
             "warmup_stage": str(_warmup_state.get("stage", "Starting...")),
@@ -2154,11 +2440,18 @@ def status():
             "is_playing": player.is_playing,
             "mixing": player.mixing,
             "mix_progress": player.mix_progress / max(1, player.mix_len) if player.mixing else 0.0,
+            "ended_id": player.ended_id,
+            "next_id": player.next_id,
+            "bass_level": round(float(player.bass_energy), 3) if player.is_playing else 0.0,
             "automix_enabled": player.automix_enabled,
             "vocal_volume": player.vocal_volume,
             "master_volume": player.master_volume,
             "spatial_enabled": spatial_enabled,
             "spatial_layout": spatial_layout,
+            "spatial_effective_layout": effective_spatial,
+            "spatial_detected_layout": detected_spatial,
+            "spatial_output_channels": out_channels,
+            "spatial_detection_reason": spatial_reason,
             "audio_quality": audio_quality,
             "eq_preset": player.eq_preset,
             "eq_gains": player.eq_gains,
@@ -2176,7 +2469,7 @@ def status():
                 "bit_depth": "24-bit" if "FLAC" in src_fmt else "—",
                 "bitrate_kbps": src_kbps,
                 "pcm_data_rate_kbps": int(stream_sr * 32 * 2 / 1000),
-                "channels": f"Spatial ({spatial_layout})" if spatial_enabled else "Stereo",
+                "channels": spatial_channels_label,
                 "decoder": "FFmpeg (f32le)",
                 "resampler_io": f"{SAMPLE_RATE} Hz -> {stream_sr} Hz",
                 "resampler_type": "Linear + Hold" if not passthrough else "Bypass (1:1 Native)",
@@ -2187,6 +2480,7 @@ def status():
                 "measured_lufs": measured_lufs,
                 "stereo_expand_pct": stereo_expand_pct,
                 "spatial_layout": spatial_layout,
+                "spatial_effective_layout": effective_spatial,
                 "buffers_text": f"2x ({round(block_ms)}ms, {BLOCK_SIZE} frames)",
                 "output_api": "System Audio",
                 "route": route_label,
@@ -2198,7 +2492,8 @@ def status():
             },
             "prepared": {
                 k: {"playable": v.playable, "ready": v.stems_ready, "stems_ready": v.stems_ready,
-                    "bpm": v.bpm, "duration_sec": v.duration_sec, "error": v.error}
+                    "bpm": v.bpm, "energy": v.energy, "valence": v.valence, "key_idx": v.key_idx,
+                    "duration_sec": v.duration_sec, "error": v.error}
                 for k, v in player.tracks.items()
             },
         }
@@ -2280,7 +2575,7 @@ def settings(req: SettingsReq):
         if req.spatial_enabled is not None:
             player.spatial_enabled = req.spatial_enabled
         if req.spatial_layout is not None:
-            layout = req.spatial_layout.strip()
+            layout = _LEGACY_SPATIAL_LAYOUT_MAP.get(req.spatial_layout.strip().lower())
             if layout in SPATIAL_LAYOUT_PROFILES:
                 player.spatial_layout = layout
         if req.audio_quality is not None:
@@ -2309,6 +2604,8 @@ def settings(req: SettingsReq):
                 dur = max(player.deck_a.duration_sec, player.deck_a.num_samples / float(SAMPLE_RATE))
                 target = max(0.0, min(max(0.0, dur - 0.25), seek_val))
                 player.pos_a = int(target * SAMPLE_RATE)
+                player.ended_id = None
+                player._eof_wait_since = 0.0
                 if player.mixing:
                     player.mixing = False
                     player.mix_progress = 0
@@ -2317,6 +2614,9 @@ def settings(req: SettingsReq):
                     player._active_mix_meta = None
         if req.paused is not None:
             player.is_playing = not req.paused
+            if player.is_playing:
+                player.ended_id = None
+                player._eof_wait_since = 0.0
         pos_sec = player.pos_a / float(SAMPLE_RATE) if player.deck_a is not None else 0.0
     if req.smart_dj_enabled is False:
         player.sep.unload()
@@ -2940,6 +3240,43 @@ def _translate_via_gemini_flash_lite(
     return None
 
 
+def _resolve_ollama_model(base_url: str, preferred_model: str = "gemma4:e2b") -> tuple[bool, Optional[str], list[str]]:
+    """Checks local Ollama `/api/tags` (and `ollama list` fallback): picks preferred/Gemma if present, else the first model listed."""
+    models: list[str] = []
+    ollama_up = False
+    try:
+        tags = httpx.get(f"{base_url}/api/tags", timeout=1.8)
+        if tags.status_code == 200:
+            ollama_up = True
+            models = [str(m.get("name", "")).strip() for m in tags.json().get("models", []) if str(m.get("name", "")).strip()]
+    except Exception:
+        pass
+    if not ollama_up:
+        try:
+            kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "timeout": 3.0}
+            if sys.platform == "win32":
+                kwargs["creationflags"] = NO_WINDOW
+            res = subprocess.run(["ollama", "list"], **kwargs)
+            if res.returncode == 0:
+                ollama_up = True
+                for ln in (res.stdout or "").splitlines()[1:]:
+                    parts = ln.strip().split()
+                    if parts:
+                        models.append(parts[0])
+        except Exception:
+            pass
+    if not ollama_up or not models:
+        return ollama_up, None, models
+    pref = (preferred_model or "gemma4:e2b").strip()
+    exact = next((m for m in models if m == pref or m.startswith(pref)), None)
+    if exact:
+        return True, exact, models
+    gemma = next((m for m in models if "gemma" in m.lower()), None)
+    if gemma:
+        return True, gemma, models
+    return True, models[0], models
+
+
 def _translate_via_ollama_gemma4(
     lines: list[TranslateLineReq],
     target_lang_name: str,
@@ -2953,18 +3290,13 @@ def _translate_via_ollama_gemma4(
     """Whole-song context + ID-locked chunk translation via local Ollama LLM (keep_alive: 0 run-and-purge)."""
     import json as pyjson
     base_url = _validate_local_ollama_url(endpoint)
-    model_name = (preferred_model or "gemma4:e2b").strip()
     loaded_model = False
+    model_name = (preferred_model or "gemma4:e2b").strip()
     try:
-        tags = httpx.get(f"{base_url}/api/tags", timeout=1.5)
-        if tags.status_code != 200:
+        ollama_up, chosen_model, _ = _resolve_ollama_model(base_url, model_name)
+        if not ollama_up or not chosen_model:
             return None
-        models = [m.get("name", "") for m in tags.json().get("models", [])]
-        if not any(m.startswith(model_name) for m in models):
-            matched = next((m for m in models if model_name in m or "gemma" in m.lower()), None)
-            if not matched:
-                return None
-            model_name = matched
+        model_name = chosen_model
         loaded_model = True
 
         non_empty_indices = [i for i, ln in enumerate(lines) if ln.text.strip()]
@@ -3147,23 +3479,33 @@ def _translate_via_google(lines: list[TranslateLineReq], target_lang: str) -> li
                 pass
 
             for orig_idx, orig_txt in chunk:
+                retry_sl = "auto"
                 if orig_idx in matched_chunk:
-                    out[orig_idx] = matched_chunk[orig_idx]
-                    continue
-                # Isolated per-line fallback ONLY for any unanchored line
+                    cur_tr = matched_chunk[orig_idx]
+                    out[orig_idx] = cur_tr
+                    has_ko = any('\uAC00' <= c <= '\uD7AF' for c in orig_txt)
+                    has_ja = any('\u3040' <= c <= '\u30FF' for c in orig_txt)
+                    if has_ko and lang_code != "ko" and any('\uAC00' <= c <= '\uD7AF' for c in cur_tr):
+                        retry_sl = "ko"
+                    elif has_ja and lang_code != "ja" and any('\u3040' <= c <= '\u30FF' for c in cur_tr):
+                        retry_sl = "ja"
+                    else:
+                        continue
+                # Isolated per-line fallback (or mixed-script Hangul/Kana retry)
                 try:
                     r = cli.get(
                         "https://translate.googleapis.com/translate_a/single",
-                        params={"client": "gtx", "sl": "auto", "tl": lang_code, "dt": "t", "q": orig_txt},
+                        params={"client": "gtx", "sl": retry_sl, "tl": lang_code, "dt": "t", "q": orig_txt},
                         headers={"User-Agent": UA},
                     )
                     if r.status_code == 200:
                         data = r.json()
-                        out[orig_idx] = "".join(seg[0] for seg in (data[0] or []) if seg and seg[0]).strip() or orig_txt
-                    else:
+                        out[orig_idx] = "".join(seg[0] for seg in (data[0] or []) if seg and seg[0]).strip() or out.get(orig_idx, orig_txt)
+                    elif orig_idx not in out:
                         out[orig_idx] = orig_txt
                 except Exception:
-                    out[orig_idx] = orig_txt
+                    if orig_idx not in out:
+                        out[orig_idx] = orig_txt
     return out
 
 
@@ -3179,40 +3521,283 @@ def upgrade_to_pro():
     if _upgrade_state["running"]:
         return {"ok": True, "already_running": True}
 
+    def _append_upgrade_log(line: str) -> None:
+        s = (line or "").strip()
+        if not s:
+            return
+        logs = list(_upgrade_state.get("logs", []))
+        logs.append(s)
+        if len(logs) > 30:
+            logs = logs[-30:]
+        _upgrade_state["logs"] = logs
+
+    def _dir_bytes(path: Path) -> int:
+        total = 0
+        try:
+            for p in path.rglob("*"):
+                if p.is_file():
+                    total += p.stat().st_size
+        except Exception:
+            pass
+        return total
+
+    def _fmt_speed(bps: float) -> str:
+        if bps >= 1024 * 1024:
+            return f"{bps / (1024 * 1024):.1f} MB/s"
+        if bps >= 1024:
+            return f"{bps / 1024:.0f} KB/s"
+        return f"{max(0, int(bps))} B/s"
+
+    def _fmt_eta(sec: float) -> str:
+        if sec <= 0 or sec > 7200:
+            return "Calculating ETA..."
+        s = int(sec + 0.5)
+        h, rem = divmod(s, 3600)
+        m, sec_r = divmod(rem, 60)
+        if h > 0:
+            return f"~{h}h {m:02d}m left"
+        if m > 0:
+            return f"~{m}m {sec_r:02d}s left"
+        return f"~{sec_r}s left"
+
+    def _run_pip_tracked(cmd: list[str], cwd: Path, cache_dir: Path, start_pct: float, end_pct: float, est_total_mb: float, base_bytes: int, phase_title: str) -> None:
+        env = dict(os.environ)
+        env["PIP_CACHE_DIR"] = str(cache_dir)
+        env["TMP"] = str(cache_dir)
+        env["TEMP"] = str(cache_dir)
+        env["PYTHONUNBUFFERED"] = "1"
+        kwargs = {
+            "cwd": str(cwd),
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "env": env,
+        }
+        if sys.platform == "win32":
+            kwargs["creationflags"] = NO_WINDOW
+        proc = subprocess.Popen(cmd, **kwargs)
+        current_pkg = [""]
+        installing = [False]
+
+        def _reader():
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                ln = raw.strip()
+                if not ln:
+                    continue
+                if ln.lower().startswith("downloading "):
+                    rest = ln[12:].strip().split(" ")[0]
+                    pkg_name = rest.rsplit("/", 1)[-1]
+                    current_pkg[0] = pkg_name
+                    installing[0] = False
+                    _append_upgrade_log(f"Downloading {pkg_name}")
+                elif ln.lower().startswith("installing collected packages"):
+                    installing[0] = True
+                    _append_upgrade_log("Installing collected DJ Smart Mix packages...")
+                elif ln.lower().startswith(("collecting ", "successfully installed", "error:")):
+                    _append_upgrade_log(ln[:140])
+
+        t_read = threading.Thread(target=_reader, daemon=True)
+        t_read.start()
+
+        t0 = time.monotonic()
+        prev_t = 0.0
+        prev_b = _dir_bytes(cache_dir)
+        ema_speed = 0.0
+        est_bytes = max(1.0, est_total_mb * 1024.0 * 1024.0)
+
+        while proc.poll() is None:
+            now_t = time.monotonic() - t0
+            cur_b = _dir_bytes(cache_dir)
+            tot_b = base_bytes + cur_b
+            dt = now_t - prev_t
+            if dt >= 0.35:
+                delta = max(0, cur_b - prev_b)
+                inst = delta / dt
+                ema_speed = inst if ema_speed <= 0.1 else (ema_speed * 0.65 + inst * 0.35)
+                prev_b = cur_b
+                prev_t = now_t
+
+            ratio = min(0.96, tot_b / est_bytes)
+            pct = max(start_pct + (end_pct - start_pct) * 0.88, end_pct - 0.02) if installing[0] else (start_pct + (end_pct - start_pct) * ratio)
+            pkg_suffix = f" ({current_pkg[0]})" if current_pkg[0] else ""
+            stage_txt = "Installing DJ Smart Mix packages..." if installing[0] else f"{phase_title}{pkg_suffix}"
+            rem_b = max(0.0, est_bytes - tot_b)
+            _upgrade_state.update({
+                "progress": float(min(0.99, pct)),
+                "stage": stage_txt,
+                "speed_text": _fmt_speed(ema_speed) if not installing[0] else "Unpacking...",
+                "eta_text": _fmt_eta(rem_b / ema_speed) if (not installing[0] and ema_speed > 1024.0) else ("Almost done" if installing[0] else "Calculating ETA..."),
+            })
+            time.sleep(0.35)
+
+        t_read.join(timeout=2.0)
+        if proc.returncode != 0:
+            last_err = next((x for x in reversed(_upgrade_state.get("logs", [])) if x), f"exit {proc.returncode}")
+            raise RuntimeError(f"pip failed (code {proc.returncode}): {last_err}")
+
+    def _try_github_release_pack(engine_dir: Path, dl_cache: Path, py_exe: str) -> bool:
+        """Fast-path: downloads pre-built <2GB split zip packs from GitHub Releases and extracts directly."""
+        if sys.platform != "win32":
+            return False
+        import zipfile
+        base_url = "https://github.com/spyXD/Lyrisp/releases/download/dj-smart-mix-v1"
+        site_dir = Path(py_exe).parent / "Lib" / "site-packages"
+        models_dir = engine_dir / "models"
+        parts = [
+            ("dj-smart-mix-win-part1.zip", site_dir, 0.05, 0.36),
+            ("dj-smart-mix-win-part2.zip", site_dir, 0.36, 0.68),
+            ("dj-smart-mix-win-part3.zip", engine_dir, 0.68, 0.96),
+        ]
+        try:
+            with httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0, read=120.0)) as cli:
+                for idx, (fname, target_dir, p_start, p_end) in enumerate(parts, start=1):
+                    url = f"{base_url}/{fname}"
+                    _append_upgrade_log(f"Checking fast mirror: {fname}")
+                    with cli.stream("GET", url) as resp:
+                        if resp.status_code != 200:
+                            return False
+                        total_len = int(resp.headers.get("content-length", 0) or 0)
+                        zip_path = dl_cache / fname
+                        downloaded = 0
+                        t0 = time.monotonic()
+                        prev_t = 0.0
+                        prev_b = 0
+                        ema_speed = 0.0
+                        dl_span = (p_end - p_start) * 0.80
+                        with open(zip_path, "wb") as fh:
+                            for chunk in resp.iter_bytes(chunk_size=262144):
+                                if not chunk:
+                                    continue
+                                fh.write(chunk)
+                                downloaded += len(chunk)
+                                now_t = time.monotonic() - t0
+                                dt = now_t - prev_t
+                                if dt >= 0.35:
+                                    inst = (downloaded - prev_b) / dt
+                                    ema_speed = inst if ema_speed <= 0.1 else (ema_speed * 0.65 + inst * 0.35)
+                                    prev_b = downloaded
+                                    prev_t = now_t
+                                    ratio = min(1.0, downloaded / total_len) if total_len > 0 else 0.5
+                                    rem_b = max(0, total_len - downloaded) if total_len > 0 else 0
+                                    _upgrade_state.update({
+                                        "progress": float(p_start + dl_span * ratio),
+                                        "stage": f"Downloading DJ Smart Mix ({idx}/3): {downloaded // (1024*1024)} / {max(1, total_len // (1024*1024))} MB",
+                                        "speed_text": _fmt_speed(ema_speed),
+                                        "eta_text": _fmt_eta(rem_b / ema_speed) if (total_len > 0 and ema_speed > 1024.0) else "Calculating ETA...",
+                                    })
+                        _upgrade_state.update({
+                            "progress": float(p_start + dl_span),
+                            "stage": f"Extracting DJ Smart Mix ({idx}/3)...",
+                            "speed_text": "Extracting...",
+                            "eta_text": "Almost done",
+                        })
+                        _append_upgrade_log(f"Extracting {fname}...")
+                        target_dir.mkdir(parents=True, exist_ok=True)
+                        with zipfile.ZipFile(zip_path, "r") as zf:
+                            zf.extractall(target_dir)
+                        try:
+                            zip_path.unlink()
+                        except Exception:
+                            pass
+            models_dir.mkdir(parents=True, exist_ok=True)
+            return True
+        except Exception as exc:
+            _append_upgrade_log(f"GitHub fast pack unavailable ({exc}); falling back to pip...")
+            return False
+
     def _run_upgrade():
         import json as pyjson
         import platform
-        _upgrade_state.update({"running": True, "progress": 0.08, "stage": "Installing PyTorch & Demucs v4 (~3.8 GB)...", "error": None})
+        import shutil
+        _upgrade_state.update({
+            "running": True,
+            "progress": 0.03,
+            "stage": "Preparing DJ Smart Mix download...",
+            "speed_text": "",
+            "eta_text": "Calculating ETA...",
+            "logs": ["Starting DJ Smart Mix (Deluxe AI) installation..."],
+            "error": None,
+        })
+        engine_dir = Path(__file__).resolve().parent
+        dl_cache = engine_dir / "_dl_cache_live"
         try:
-            engine_dir = Path(__file__).resolve().parent
+            shutil.rmtree(dl_cache, ignore_errors=True)
+            dl_cache.mkdir(parents=True, exist_ok=True)
             req_full = engine_dir / "requirements.txt"
             py = sys.executable
             if sys.platform == "win32":
-                # When running under pythonw.exe, use sibling python.exe with CREATE_NO_WINDOW so pip stays silent and reliable
                 cand_py = Path(py).with_name("python.exe")
                 if cand_py.exists():
                     py = str(cand_py)
-                subprocess.check_call(
-                    [py, "-m", "pip", "install", "torch", "torchaudio", "--index-url", "https://download.pytorch.org/whl/cu124"],
-                    cwd=str(engine_dir), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW,
-                )
+                ext_managed = Path(py).parent / "Lib" / "EXTERNALLY-MANAGED"
+                if ext_managed.exists():
+                    try:
+                        ext_managed.unlink()
+                    except Exception:
+                        pass
+                if _try_github_release_pack(engine_dir, dl_cache, py):
+                    (engine_dir / "edition.json").write_text(pyjson.dumps({"edition": "deluxe"}), encoding="utf-8")
+                    _append_upgrade_log("DJ Smart Mix ready! Please restart Lyrisp to activate.")
+                    _upgrade_state.update({
+                        "progress": 1.0,
+                        "stage": "DJ Smart Mix complete! Restart Lyrisp to activate.",
+                        "speed_text": "Done",
+                        "eta_text": "0s",
+                        "running": False,
+                    })
+                    return
+                torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "torch", "torchaudio", "--index-url", "https://download.pytorch.org/whl/cu128"]
             elif sys.platform == "darwin" and platform.machine().lower() == "x86_64":
-                subprocess.check_call([py, "-m", "pip", "install", "numpy<2", "torch==2.2.2", "torchaudio==2.2.2", "torchvision==0.17.2"], cwd=str(engine_dir))
+                torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "numpy<2", "torch==2.2.2", "torchaudio==2.2.2", "torchvision==0.17.2"]
             else:
-                subprocess.check_call([py, "-m", "pip", "install", "torch", "torchaudio", "torchvision"], cwd=str(engine_dir))
-            _upgrade_state.update({"progress": 0.65, "stage": "Installing CUE-DETR & Deluxe AI audio packages..."})
+                torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "torch", "torchaudio", "torchvision"]
+
+            _run_pip_tracked(torch_cmd, engine_dir, dl_cache, 0.05, 0.72, 2800.0, 0, "Downloading PyTorch")
+            base_b = _dir_bytes(dl_cache)
             if req_full.exists():
+                _run_pip_tracked(
+                    [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "-r", str(req_full)],
+                    engine_dir, dl_cache, 0.72, 0.90, 3200.0, base_b, "Downloading Demucs v4 & CUE-DETR",
+                )
+
+            bundle_py = engine_dir / "bundle_models.py"
+            if bundle_py.exists():
+                _upgrade_state.update({
+                    "progress": 0.92,
+                    "stage": "Downloading Demucs v4 & CUE-DETR model weights...",
+                    "speed_text": "Caching models...",
+                    "eta_text": "~30s left",
+                })
+                _append_upgrade_log("Downloading Demucs v4 & CUE-DETR model weights...")
+                kwargs = {"cwd": str(engine_dir), "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
                 if sys.platform == "win32":
-                    subprocess.check_call(
-                        [py, "-m", "pip", "install", "-r", str(req_full)],
-                        cwd=str(engine_dir), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW,
-                    )
-                else:
-                    subprocess.check_call([py, "-m", "pip", "install", "-r", str(req_full)], cwd=str(engine_dir))
+                    kwargs["creationflags"] = NO_WINDOW
+                subprocess.call([py, str(bundle_py)], **kwargs)
+
             (engine_dir / "edition.json").write_text(pyjson.dumps({"edition": "deluxe"}), encoding="utf-8")
-            _upgrade_state.update({"progress": 1.0, "stage": "Upgrade complete! Please restart Lyrisp to activate Deluxe AI.", "running": False})
+            _append_upgrade_log("DJ Smart Mix ready! Please restart Lyrisp to activate.")
+            _upgrade_state.update({
+                "progress": 1.0,
+                "stage": "DJ Smart Mix complete! Restart Lyrisp to activate.",
+                "speed_text": "Done",
+                "eta_text": "0s",
+                "running": False,
+            })
         except Exception as exc:
-            _upgrade_state.update({"running": False, "progress": 0.0, "stage": "Upgrade failed", "error": str(exc)})
+            _append_upgrade_log(f"ERROR: {exc}")
+            _upgrade_state.update({
+                "running": False,
+                "progress": 0.0,
+                "stage": "Upgrade failed",
+                "speed_text": "",
+                "eta_text": "",
+                "error": str(exc),
+            })
+        finally:
+            shutil.rmtree(dl_cache, ignore_errors=True)
 
     threading.Thread(target=_run_upgrade, daemon=True).start()
     return {"ok": True}
@@ -3265,10 +3850,9 @@ def setup_llm(req: Optional[SetupLlmReq] = None):
             "ready": False,
         })
         try:
-            try:
-                r_tags = httpx.get(f"{base_url}/api/tags", timeout=3.0)
-            except Exception:
-                err_msg = "Ollama not running on 127.0.0.1:11434 — install/start Ollama to enable Gemma 4"
+            ollama_up, existing_model, models = _resolve_ollama_model(base_url, model_name)
+            if not ollama_up:
+                err_msg = "Ollama not installed or not running on 127.0.0.1:11434 — install/start Ollama first"
                 _llm_setup_state.update({
                     "running": False,
                     "progress": 0.0,
@@ -3277,23 +3861,11 @@ def setup_llm(req: Optional[SetupLlmReq] = None):
                     "ready": False,
                 })
                 return
-            if r_tags.status_code != 200:
-                err_msg = "Ollama not running on 127.0.0.1:11434 — install/start Ollama to enable Gemma 4"
-                _llm_setup_state.update({
-                    "running": False,
-                    "progress": 0.0,
-                    "stage": err_msg,
-                    "error": err_msg,
-                    "ready": False,
-                })
-                return
-
-            models = [m.get("name", "") for m in r_tags.json().get("models", [])]
-            if any(m == model_name or m.startswith(model_name) for m in models):
+            if existing_model:
                 _llm_setup_state.update({
                     "running": False,
                     "progress": 1.0,
-                    "stage": f"{model_name} ready",
+                    "stage": f"{existing_model} ready (detected in Ollama)",
                     "error": None,
                     "ready": True,
                 })
@@ -3356,13 +3928,10 @@ def setup_llm(req: Optional[SetupLlmReq] = None):
 def test_llm_endpoint(req: TestLlmReq):
     base_url = _validate_local_ollama_url(req.endpoint)
     try:
-        r = httpx.get(f"{base_url}/api/tags", timeout=2.5)
-        if r.status_code != 200:
-            return {"ok": False, "error": f"HTTP {r.status_code}", "models": []}
-        models = [m.get("name", "") for m in r.json().get("models", [])]
-        target = (req.model or "gemma4:e2b").strip()
-        has_model = any(m.startswith(target) or target in m for m in models)
-        return {"ok": True, "models": models, "has_model": has_model, "active_model": target if has_model else (models[0] if models else target)}
+        ollama_up, active_m, models = _resolve_ollama_model(base_url, target)
+        if not ollama_up:
+            return {"ok": False, "error": "Ollama not running", "models": []}
+        return {"ok": True, "models": models, "has_model": active_m is not None, "active_model": active_m or target}
     except Exception as exc:
         return {"ok": False, "error": str(exc), "models": []}
 
@@ -3602,6 +4171,43 @@ def apply_patch(req: ApplyPatchReq):
     return {"ok": True, "updated": updated, "restart_required": "engine.py" in updated, "applied_patch": patch_info}
 
 
+@app.post("/pronounce_lyrics")
+def pronounce_lyrics_endpoint(req: TranslateLyricsReq):
+    """Generates natural, easy-to-read English phonetic pronunciation for an entire song in one batch via local Ollama."""
+    import json as pyjson
+    base_url = _validate_local_ollama_url(req.llm_endpoint)
+    ollama_up, model_name, _ = _resolve_ollama_model(base_url, req.llm_model)
+    if not ollama_up or not model_name:
+        return {"ok": False, "provider": None, "lines": []}
+    non_empty = [(i, ln.text.strip()) for i, ln in enumerate(req.lines) if ln.text.strip()]
+    if not non_empty:
+        return {"ok": True, "provider": f"{model_name} (Local AI)", "lines": [{"time_ms": ln.time_ms, "text": ""} for ln in req.lines]}
+    prompt = (
+        f'You are a phonetic lyricist creating natural, easy-to-read English pronunciation guides for "{req.song_title}" by "{req.song_artist}".\n'
+        "RULES (CRITICAL):\n"
+        "1. Write plain, natural, readable English-style syllables that anyone can sing/read aloud immediately (e.g. 'od thon ror wan wela' or 'mai pen rai').\n"
+        "2. NEVER use tone-mark diacritics, pinyin-style symbols, macrons, or weird ASCII substitutions (NO 'xdthn', 'p̄hū̂', 'ā', 'ū', 'ɛ', 'ɔ'). Use plain A-Z letters and spaces only.\n"
+        "3. Preserve line IDs exactly. Return ONLY valid JSON: {\"items\":[{\"id\":<int>,\"pron\":\"<readable English phonetics>\"}]}\n\n"
+        "Lyrics:\n" + "\n".join(f"{i}: {txt}" for i, txt in non_empty)
+    )
+    try:
+        resp = httpx.post(
+            f"{base_url}/api/generate",
+            json={"model": model_name, "prompt": prompt, "stream": False, "format": "json", "keep_alive": 0},
+            timeout=60.0,
+        )
+        if resp.status_code != 200:
+            return {"ok": False, "provider": None, "lines": []}
+        raw_txt = resp.json().get("response", "").strip()
+        parsed = pyjson.loads(raw_txt)
+        by_id = {int(it["id"]): str(it.get("pron", "")).strip() for it in parsed.get("items", []) if "id" in it}
+        out = [{"time_ms": ln.time_ms, "text": by_id.get(i, "") if ln.text.strip() else ""} for i, ln in enumerate(req.lines)]
+        return {"ok": True, "provider": f"{model_name} (Local AI)", "lines": out}
+    except Exception as exc:
+        log(f"/pronounce_lyrics failed: {exc}")
+        return {"ok": False, "provider": None, "lines": []}
+
+
 @app.post("/translate_lyrics")
 def translate_lyrics_endpoint(req: TranslateLyricsReq):
     if not req.lines:
@@ -3737,7 +4343,8 @@ def translate_lyrics_endpoint(req: TranslateLyricsReq):
                 if pron_list
                 else []
             )
-            prov = f"{req.llm_model} (Local AI)"
+            _, resolved_m, _ = _resolve_ollama_model(_validate_local_ollama_url(req.llm_endpoint), req.llm_model)
+            prov = f"{resolved_m or req.llm_model} (Local AI)"
             if video_id:
                 _lyrics_cache_put(
                     video_id,
