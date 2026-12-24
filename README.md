@@ -130,6 +130,11 @@ Get the latest installers from [GitHub Releases (`v0.1`)](https://github.com/spy
 > - **MacBook ชิป Apple Silicon (M1 ขึ้นไป):** แนะนำสำหรับใช้งานเต็มรูปแบบ (รวมถึง **DJ Smart Mix**) โดยช่วงนี้ให้รันผ่าน **Rosetta 2** ไปก่อน (`softwareupdate --install-rosetta` หรือคลิกขวาที่ `Lyrisp.app` → **Get Info** → ติ๊ก **Open using Rosetta**) จนกว่าจะมี Native ARM64 build
 > - **MacBook ชิป Intel:** แนะนำให้ใช้เฉพาะ **โหมดปกติ (Standard)** เท่านั้น **ไม่รองรับโหมด DJ Smart Mix** เนื่องจากข้อจำกัดด้านประสิทธิภาพของ CPU บน Intel Mac ไม่เพียงพอสำหรับการแยกสเตม AI แบบเรียลไทม์ครับ
 
+> [!NOTE]
+> **v0.1 Performance Advisory (คำแนะนำการใช้งานเวอร์ชัน 0.1):**
+> - **กรุณาอย่าเปิดทุกฟังก์ชันหนักพร้อมกัน** (เช่น **Smart DJ 4-Stem + Local LLM `gemma4:e2b` + AI Phonetics + 120 FPS + Live Blur**) ในเวลาเดียวกัน โดยเฉพาะบนการ์ดจอ **8 GB VRAM** (เช่น RTX 4060 / RTX 5050 Laptop) เนื่องจาก `v0.1` ยังทำงานบน **Python Audio Engine + JVM** การโหลดโมเดล Demucs สลับกับ Local LLM (`4.2 GB`) ต่อเนื่องอาจเกิดจังหวะกระชากหรือ CPU/GPU พีคได้
+> - เพื่อความลื่นไหลสูงสุดใน `v0.1` แนะนำให้ใช้ค่าเริ่มต้น **60 FPS** และเลือก **Romanization Engine** หรือ **Google Translate / Cloud API** เมื่อเปิด **Smart DJ** (ซึ่งระบบเต็มประสิทธิภาพแบบ Native จะย้ายไป **Rust Core + Flutter** ใน `v1.0`)
+
 ---
 
 ## Privacy & Data Transparency
