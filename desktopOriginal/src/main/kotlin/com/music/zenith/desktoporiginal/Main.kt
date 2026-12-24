@@ -116,7 +116,37 @@ import java.net.URLEncoder
 import java.util.UUID
 import kotlin.random.Random
 
+private val singleInstanceFocusRef = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)
+
 fun main() {
+    val instanceServer = try {
+        java.net.ServerSocket(47391, 4, java.net.InetAddress.getByName("127.0.0.1"))
+    } catch (_: Exception) {
+        runCatching {
+            java.net.Socket("127.0.0.1", 47391).use { sock ->
+                sock.soTimeout = 1000
+                sock.getOutputStream().write("FOCUS\n".toByteArray(Charsets.UTF_8))
+                sock.getOutputStream().flush()
+            }
+        }
+        kotlin.system.exitProcess(0)
+    }
+    Thread {
+        while (!instanceServer.isClosed) {
+            try {
+                val client = instanceServer.accept()
+                client.use { s ->
+                    s.soTimeout = 1000
+                    val msg = s.getInputStream().bufferedReader().readLine()
+                    if (msg == "FOCUS") {
+                        singleInstanceFocusRef.get()?.invoke()
+                    }
+                }
+            } catch (_: Exception) {
+                if (instanceServer.isClosed) break
+            }
+        }
+    }.apply { isDaemon = true; name = "LyrispSingleInstance" }.start()
     // Hardware Acceleration Pipeline for 60/120+ FPS on Desktop dGPU
     System.setProperty("skiko.vsync.enabled", "true")
     if (System.getProperty("os.name").orEmpty().lowercase().contains("win")) {
@@ -252,6 +282,7 @@ fun main() {
                     OnlineTelemetrySync.syncNow(session.pcSettings.telemetrySyncUrl) {}
                 }
                 shutdownEngineSync()
+                runCatching { instanceServer.close() }
                 runCatching { http.close() }
                 exitApplication()
             },
@@ -272,6 +303,17 @@ fun main() {
             val isFloating = windowState.placement == WindowPlacement.Floating
             DisposableEffect(window) {
                 awtWindowRef.set(window)
+                singleInstanceFocusRef.set {
+                    javax.swing.SwingUtilities.invokeLater {
+                        if (windowState.isMinimized) windowState.isMinimized = false
+                        window.isVisible = true
+                        if (window is java.awt.Frame && (window.extendedState and java.awt.Frame.ICONIFIED) != 0) {
+                            window.extendedState = window.extendedState and java.awt.Frame.ICONIFIED.inv()
+                        }
+                        window.toFront()
+                        window.requestFocus()
+                    }
+                }
                 runCatching { window.minimumSize = Dimension(640, 500) }
                 val kfm = KeyboardFocusManager.getCurrentKeyboardFocusManager()
                 val f11Dispatcher = KeyEventDispatcher { ev ->
