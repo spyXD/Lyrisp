@@ -117,7 +117,10 @@ namespace ZennithInstaller
         // Dynamic controls
         private ProgressBar _progressBar;
         private TextBlock _progressText;
+        private TextBlock _progressSubText;
         private TextBox _dirBox;
+        private Process _activeChildProc;
+        private volatile bool _cancelRequested = false;
 
         public InstallerWindow(string edition, string payloadZip)
         {
@@ -136,6 +139,7 @@ namespace ZennithInstaller
             FontFamily = new FontFamily("Segoe UI, Leelawadee UI, sans-serif");
 
             SourceInitialized += (s, e) => NativeDwm.EnableLiquidGlass(this);
+            Closing += (s, e) => { _cancelRequested = true; KillActiveChild(); };
             Content = BuildRootVisual();
             RenderStep();
         }
@@ -527,8 +531,8 @@ namespace ZennithInstaller
                 Foreground = new SolidColorBrush(Color.FromRgb(3, 105, 161)),
                 FontSize = 13.5,
                 Margin = new Thickness(0, 0, 0, 10),
-                Content = T("Deluxe Audio AI (Demucs v4 + CUE-DETR — โหลดเพิ่ม ~3.8 GB จาก PyTorch/PyPI เมื่อเปิดครั้งแรก, แนะนำ RAM 16 GB / GPU > 4 GB)",
-                            "Deluxe Audio AI (Demucs v4 + CUE-DETR — ~3.8 GB official PyTorch/PyPI setup on first launch; 16 GB RAM / 4 GB+ VRAM rec.)")
+                Content = T("Deluxe Audio AI (Demucs v4 + CUE-DETR — โหลดเพิ่ม ~3.8 GB จาก PyTorch/PyPI ต่อหลังแตกไฟล์ทันที, แนะนำ RAM 16 GB / GPU > 4 GB)",
+                            "Deluxe Audio AI (Demucs v4 + CUE-DETR — ~3.8 GB official PyTorch/PyPI download right after extraction; 16 GB RAM / 4 GB+ VRAM rec.)")
             };
             deluxeChk.Checked += (s, e) => _installDeluxe = true;
             deluxeChk.Unchecked += (s, e) => _installDeluxe = false;
@@ -608,7 +612,8 @@ namespace ZennithInstaller
             _progressText = new TextBlock
             {
                 Text = T("กำลังเตรียมไฟล์ติดตั้ง...", "Preparing installation..."),
-                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)), FontSize = 14, Margin = new Thickness(0, 0, 0, 14)
+                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)), FontSize = 14, FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 12), TextTrimming = TextTrimming.CharacterEllipsis
             };
             _progressBar = new ProgressBar
             {
@@ -617,8 +622,15 @@ namespace ZennithInstaller
                 Background = new SolidColorBrush(Color.FromArgb(60, 148, 163, 184)),
                 BorderThickness = new Thickness(0)
             };
+            _progressSubText = new TextBlock
+            {
+                Text = "",
+                Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)), FontSize = 12,
+                Margin = new Thickness(0, 10, 0, 0)
+            };
             stack.Children.Add(_progressText);
             stack.Children.Add(_progressBar);
+            stack.Children.Add(_progressSubText);
             return stack;
         }
 
@@ -665,9 +677,11 @@ namespace ZennithInstaller
                 await Task.Run(() =>
                 {
                     Directory.CreateDirectory(_installDir);
+                    double extractStart = 8.0;
+                    double extractSpan = _installDeluxe ? 27.0 : 82.0; // Deluxe: 8->35% extract, 35->96% AI download; Standard: 8->90%
                     if (!string.IsNullOrEmpty(_payloadZip) && File.Exists(_payloadZip))
                     {
-                        Dispatcher.Invoke(() => { _progressBar.Value = 35; _progressText.Text = T("กำลังแตกไฟล์ Lyrisp...", "Extracting Lyrisp files..."); });
+                        Dispatcher.Invoke(() => { _progressBar.Value = extractStart; _progressText.Text = T("กำลังแตกไฟล์ Lyrisp...", "Extracting Lyrisp files..."); _progressSubText.Text = ""; });
                         string baseDir = System.IO.Path.GetFullPath(_installDir).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
                         using (var archive = ZipFile.OpenRead(_payloadZip))
                         {
@@ -675,6 +689,7 @@ namespace ZennithInstaller
                             int done = 0;
                             foreach (var entry in archive.Entries)
                             {
+                                if (_cancelRequested) return;
                                 string destPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(_installDir, entry.FullName));
                                 if (!destPath.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase)) continue;
                                 if (string.IsNullOrEmpty(entry.Name))
@@ -689,36 +704,56 @@ namespace ZennithInstaller
                                 done++;
                                 if (done % 25 == 0 || done == total)
                                 {
-                                    int pct = 35 + (int)(done * 55.0 / total);
-                                    Dispatcher.Invoke(() => { _progressBar.Value = pct; });
+                                    double pct = extractStart + (done * extractSpan / total);
+                                    int doneCopy = done;
+                                    Dispatcher.Invoke(() =>
+                                    {
+                                        _progressBar.Value = pct;
+                                        _progressSubText.Text = T("แตกไฟล์ ", "Extracted ") + doneCopy + " / " + total;
+                                    });
                                 }
                             }
                         }
                     }
                     else if (!string.IsNullOrEmpty(_payloadZip) && Directory.Exists(_payloadZip))
                     {
-                        Dispatcher.Invoke(() => { _progressBar.Value = 35; _progressText.Text = T("กำลังคัดลอกไฟล์ Lyrisp...", "Copying Lyrisp files..."); });
+                        Dispatcher.Invoke(() => { _progressBar.Value = extractStart; _progressText.Text = T("กำลังคัดลอกไฟล์ Lyrisp...", "Copying Lyrisp files..."); _progressSubText.Text = ""; });
                         string[] files = Directory.GetFiles(_payloadZip, "*", SearchOption.AllDirectories);
                         int total = Math.Max(1, files.Length);
                         for (int i = 0; i < files.Length; i++)
                         {
+                            if (_cancelRequested) return;
                             string rel = files[i].Substring(_payloadZip.Length).TrimStart('\\', '/');
                             string destPath = System.IO.Path.Combine(_installDir, rel);
                             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destPath));
                             File.Copy(files[i], destPath, true);
                             if (i % 25 == 0 || i == files.Length - 1)
                             {
-                                int pct = 35 + (int)((i + 1) * 55.0 / total);
-                                Dispatcher.Invoke(() => { _progressBar.Value = pct; });
+                                double pct = extractStart + ((i + 1) * extractSpan / total);
+                                int iCopy = i + 1;
+                                Dispatcher.Invoke(() =>
+                                {
+                                    _progressBar.Value = pct;
+                                    _progressSubText.Text = T("คัดลอกไฟล์ ", "Copied ") + iCopy + " / " + total;
+                                });
                             }
                         }
                     }
 
-                    Dispatcher.Invoke(() => { _progressBar.Value = 92; _progressText.Text = T("กำลังบันทึกการตั้งค่าและสร้างทางลัด...", "Saving preferences & shortcuts..."); });
                     string engineDir = System.IO.Path.Combine(_installDir, "pc-audio-engine");
                     Directory.CreateDirectory(engineDir);
+
+                    bool deluxeInstalledOk = false;
+                    if (_installDeluxe && !_cancelRequested)
+                    {
+                        deluxeInstalledOk = InstallDeluxeAiSync(engineDir);
+                    }
+
+                    if (_cancelRequested) return;
+
+                    Dispatcher.Invoke(() => { _progressBar.Value = 97; _progressText.Text = T("กำลังบันทึกการตั้งค่าและสร้างทางลัด...", "Saving preferences & shortcuts..."); _progressSubText.Text = ""; });
                     File.WriteAllText(System.IO.Path.Combine(engineDir, "edition.json"),
-                        "{\"edition\":\"" + (_installDeluxe ? "deluxe" : "standard") + "\"}", new UTF8Encoding(false));
+                        "{\"edition\":\"" + ((_installDeluxe && deluxeInstalledOk) ? "deluxe" : "standard") + "\"}", new UTF8Encoding(false));
                     File.WriteAllText(System.IO.Path.Combine(engineDir, "app_lang.json"),
                         "{\"lang\":\"" + (_isThai ? "th" : "en") + "\"}", new UTF8Encoding(false));
                     File.WriteAllText(System.IO.Path.Combine(engineDir, "llm_consent.json"),
@@ -755,6 +790,249 @@ namespace ZennithInstaller
             {
                 MessageBox.Show(ex.Message, "Lyrisp Setup Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 Close();
+            }
+        }
+
+        private void KillActiveChild()
+        {
+            try
+            {
+                Process p = _activeChildProc;
+                if (p != null && !p.HasExited)
+                {
+                    p.Kill();
+                }
+            }
+            catch { }
+        }
+
+        private static long GetDirBytes(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !Directory.Exists(path)) return 0L;
+            long sum = 0L;
+            try
+            {
+                foreach (string f in Directory.GetFiles(path, "*", SearchOption.AllDirectories))
+                {
+                    try { sum += new FileInfo(f).Length; } catch { }
+                }
+            }
+            catch { }
+            return sum;
+        }
+
+        private string FormatSpeed(double bytesPerSec)
+        {
+            if (bytesPerSec >= 1024.0 * 1024.0)
+                return string.Format("{0:0.0} MB/s", bytesPerSec / (1024.0 * 1024.0));
+            if (bytesPerSec >= 1024.0)
+                return string.Format("{0:0} KB/s", bytesPerSec / 1024.0);
+            return string.Format("{0:0} B/s", bytesPerSec);
+        }
+
+        private string FormatEta(double remainingSeconds)
+        {
+            if (remainingSeconds <= 0 || double.IsNaN(remainingSeconds) || double.IsInfinity(remainingSeconds))
+                return T("กำลังคำนวณเวลา...", "Calculating ETA...");
+            int totalSec = (int)Math.Ceiling(remainingSeconds);
+            int mins = totalSec / 60;
+            int secs = totalSec % 60;
+            if (mins > 0)
+                return T(string.Format("เหลืออีก ~{0} นาที {1:00} วินาที", mins, secs), string.Format("~{0}m {1:00}s left", mins, secs));
+            return T(string.Format("เหลืออีก ~{0} วินาที", secs), string.Format("~{0}s left", secs));
+        }
+
+        private bool RunPipWithLiveProgress(
+            string pyExe, string engineDir, string pipArgs, string dlCacheDir,
+            double startPct, double endPct, double estimatedTotalMb,
+            long baselineDownloadedBytes, string phaseTitleTh, string phaseTitleEn)
+        {
+            string currentPkg = "";
+            bool installingPhase = false;
+            var psi = new ProcessStartInfo(pyExe, pipArgs)
+            {
+                WorkingDirectory = engineDir,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            psi.EnvironmentVariables["PIP_CACHE_DIR"] = dlCacheDir;
+            psi.EnvironmentVariables["PYTHONUNBUFFERED"] = "1";
+
+            using (var proc = Process.Start(psi))
+            {
+                _activeChildProc = proc;
+                proc.OutputDataReceived += (s, ev) =>
+                {
+                    if (string.IsNullOrEmpty(ev.Data)) return;
+                    string line = ev.Data.Trim();
+                    if (line.StartsWith("Downloading ", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string rest = line.Substring(12).Trim();
+                        int sp = rest.IndexOf(' ');
+                        if (sp > 0) rest = rest.Substring(0, sp);
+                        int slash = rest.LastIndexOf('/');
+                        if (slash >= 0 && slash + 1 < rest.Length) rest = rest.Substring(slash + 1);
+                        currentPkg = rest;
+                        installingPhase = false;
+                    }
+                    else if (line.StartsWith("Installing collected packages", StringComparison.OrdinalIgnoreCase))
+                    {
+                        installingPhase = true;
+                    }
+                };
+                proc.ErrorDataReceived += (s, ev) => { };
+                proc.BeginOutputReadLine();
+                proc.BeginErrorReadLine();
+
+                var sw = Stopwatch.StartNew();
+                long prevBytes = GetDirBytes(dlCacheDir);
+                double prevTime = 0.0;
+                double emaSpeed = 0.0;
+                double estTotalBytes = estimatedTotalMb * 1024.0 * 1024.0;
+
+                while (!proc.WaitForExit(350))
+                {
+                    if (_cancelRequested)
+                    {
+                        KillActiveChild();
+                        return false;
+                    }
+                    double nowSec = sw.Elapsed.TotalSeconds;
+                    long dirBytes = GetDirBytes(dlCacheDir);
+                    long totalBytes = baselineDownloadedBytes + dirBytes;
+                    double dt = nowSec - prevTime;
+                    if (dt >= 0.35)
+                    {
+                        long delta = dirBytes - prevBytes;
+                        if (delta < 0) delta = 0;
+                        double instSpeed = delta / dt;
+                        emaSpeed = emaSpeed <= 0.1 ? instSpeed : (emaSpeed * 0.65 + instSpeed * 0.35);
+                        prevBytes = dirBytes;
+                        prevTime = nowSec;
+                    }
+
+                    double dlMb = totalBytes / (1024.0 * 1024.0);
+                    double ratio = Math.Min(0.96, totalBytes / Math.Max(1.0, estTotalBytes));
+                    double pct = installingPhase
+                        ? Math.Max(startPct + (endPct - startPct) * 0.88, endPct - 2.0)
+                        : startPct + (endPct - startPct) * ratio;
+
+                    string titleText = installingPhase
+                        ? T("กำลังติดตั้งแพ็กเกจ Deluxe Audio AI...", "Installing Deluxe Audio AI packages...")
+                        : (string.IsNullOrEmpty(currentPkg)
+                            ? T(phaseTitleTh, phaseTitleEn)
+                            : T(phaseTitleTh + " (" + currentPkg + ")", phaseTitleEn + " (" + currentPkg + ")"));
+
+                    string subText;
+                    if (installingPhase)
+                    {
+                        subText = T(string.Format("ดาวน์โหลดแล้ว {0:0} MB · กำลังแตกและติดตั้งแพ็กเกจ...", dlMb),
+                                    string.Format("Downloaded {0:0} MB · Unpacking & installing...", dlMb));
+                    }
+                    else
+                    {
+                        double remBytes = Math.Max(0.0, estTotalBytes - totalBytes);
+                        string etaStr = emaSpeed > 1024.0 ? FormatEta(remBytes / emaSpeed) : T("กำลังคำนวณเวลา...", "Calculating ETA...");
+                        string spdStr = emaSpeed > 1.0 ? FormatSpeed(emaSpeed) : "0 KB/s";
+                        subText = string.Format("{0:0} / {1:0} MB  ·  {2}  ·  {3}", dlMb, estimatedTotalMb, spdStr, etaStr);
+                    }
+
+                    Dispatcher.Invoke(() =>
+                    {
+                        _progressBar.Value = pct;
+                        _progressText.Text = titleText;
+                        _progressSubText.Text = subText;
+                    });
+                }
+
+                _activeChildProc = null;
+                return proc.ExitCode == 0;
+            }
+        }
+
+        private bool InstallDeluxeAiSync(string engineDir)
+        {
+            string pyExe = System.IO.Path.Combine(engineDir, "python", "python.exe");
+            if (!File.Exists(pyExe)) return false;
+
+            string dlCacheDir = System.IO.Path.Combine(engineDir, "_dl_cache");
+            try
+            {
+                if (Directory.Exists(dlCacheDir)) Directory.Delete(dlCacheDir, true);
+                Directory.CreateDirectory(dlCacheDir);
+
+                // Phase 1: PyTorch + torchaudio (~2.9 GB)
+                bool okTorch = RunPipWithLiveProgress(
+                    pyExe, engineDir,
+                    "-m pip install --no-warn-script-location torch torchaudio --index-url https://download.pytorch.org/whl/cu124",
+                    dlCacheDir, 35.0, 76.0, 3800.0, 0L,
+                    "กำลังดาวน์โหลด Deluxe Audio AI (PyTorch)", "Downloading Deluxe Audio AI (PyTorch)");
+                if (!okTorch || _cancelRequested) return false;
+
+                long afterTorchBytes = GetDirBytes(dlCacheDir);
+
+                // Phase 2: Demucs v4 + CUE-DETR dependencies
+                string reqPath = System.IO.Path.Combine(engineDir, "requirements.txt");
+                if (File.Exists(reqPath))
+                {
+                    bool okReq = RunPipWithLiveProgress(
+                        pyExe, engineDir,
+                        "-m pip install --no-warn-script-location -r \"" + reqPath + "\"",
+                        dlCacheDir, 76.0, 91.0, 3800.0, afterTorchBytes,
+                        "กำลังดาวน์โหลด Demucs v4 & CUE-DETR", "Downloading Demucs v4 & CUE-DETR");
+                    if (!okReq || _cancelRequested) return false;
+                }
+
+                // Phase 3: Pre-fetch Demucs & CUE-DETR model weights if bundle_models.py exists
+                string bundlePy = System.IO.Path.Combine(engineDir, "bundle_models.py");
+                if (File.Exists(bundlePy) && !_cancelRequested)
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        _progressBar.Value = 93.0;
+                        _progressText.Text = T("กำลังดาวน์โหลดโมเดล Demucs & CUE-DETR...", "Downloading Demucs & CUE-DETR model weights...");
+                        _progressSubText.Text = T("กำลังเตรียมโมเดล AI แยก 4 สเตม...", "Preparing 4-stem AI weights...");
+                    });
+                    try
+                    {
+                        var psi = new ProcessStartInfo(pyExe, "\"" + bundlePy + "\"")
+                        {
+                            WorkingDirectory = engineDir,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        };
+                        using (var p = Process.Start(psi))
+                        {
+                            _activeChildProc = p;
+                            while (!p.WaitForExit(350))
+                            {
+                                if (_cancelRequested) { KillActiveChild(); return false; }
+                            }
+                            _activeChildProc = null;
+                        }
+                    }
+                    catch { }
+                }
+                Dispatcher.Invoke(() => { _progressBar.Value = 96.0; });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    MessageBox.Show(
+                        T("ดาวน์โหลด Deluxe Audio AI ไม่สำเร็จ (" + ex.Message + ")\nระบบจะติดตั้งรุ่น Standard ให้ก่อน คุณสามารถกดอัปเกรดในหน้าตั้งค่าได้ภายหลัง",
+                          "Deluxe Audio AI download failed (" + ex.Message + ").\nInstalling Standard edition instead; you can upgrade in Settings later."),
+                        "Lyrisp Setup", MessageBoxButton.OK, MessageBoxImage.Warning);
+                });
+                return false;
+            }
+            finally
+            {
+                _activeChildProc = null;
+                try { if (Directory.Exists(dlCacheDir)) Directory.Delete(dlCacheDir, true); } catch { }
             }
         }
 

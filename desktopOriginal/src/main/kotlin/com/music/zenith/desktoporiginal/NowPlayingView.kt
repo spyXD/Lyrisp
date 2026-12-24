@@ -263,11 +263,13 @@ fun NowPlayingView(
                         Text("Karaoke · ออกจากโหมด", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+                val isDeluxeSingReady = (session.editionName.equals("deluxe", ignoreCase = true) || session.editionName.equals("pro", ignoreCase = true)) && session.proInstalled
+                val singControlExpanded = isDeluxeSingReady && singExpanded
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (singExpanded) {
+                    if (singControlExpanded) {
                         Text(
                             "${(session.vocalVolume * 100).toInt()}%",
                             color = Color.White.copy(alpha = 0.88f),
@@ -282,19 +284,20 @@ fun NowPlayingView(
                     Box(
                         modifier = Modifier
                             .width(44.dp)
-                            .height(capsuleHeight)
+                            .height(if (isDeluxeSingReady) capsuleHeight else 44.dp)
                             .glassJelly(pressScale = 1.05f)
                             .pointerHoverIcon(PointerIcon.Hand)
                             .liquidGlass(
                                 hazeState = session.playerHaze,
                                 shape = CircleShape,
                                 tint = Color(0xFF141418),
-                                tintAlpha = 0.20f,
+                                tintAlpha = if (isDeluxeSingReady) 0.20f else 0.14f,
                                 blurRadius = 12.dp,
                                 elevation = 12.dp,
                             )
                             .onSizeChanged { capsuleHeightPx = it.height.toFloat().coerceAtLeast(1f) }
                             .onPointerEvent(PointerEventType.Scroll) { ev ->
+                                if (!isDeluxeSingReady) return@onPointerEvent
                                 val delta = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
                                 if (delta != 0f) {
                                     if (!singExpanded) session.showSingSlider = true
@@ -303,8 +306,14 @@ fun NowPlayingView(
                                     onVocalVolumeChange(next)
                                 }
                             }
-                            .pointerInput(singExpanded) {
+                            .pointerInput(singExpanded, isDeluxeSingReady) {
                                 detectTapGestures { offset ->
+                                    if (!isDeluxeSingReady) {
+                                        session.showSingSlider = false
+                                        session.closeOverlays()
+                                        session.showSettingsDialog = true
+                                        return@detectTapGestures
+                                    }
                                     if (!singExpanded) {
                                         session.showSingSlider = true
                                         if (session.vocalVolume > 0.95f) {
@@ -324,8 +333,8 @@ fun NowPlayingView(
                                     }
                                 }
                             }
-                            .pointerInput(singExpanded) {
-                                if (singExpanded) {
+                            .pointerInput(singExpanded, isDeluxeSingReady) {
+                                if (singControlExpanded) {
                                     detectVerticalDragGestures { change, _ ->
                                         change.consume()
                                         val pad = 8f * density
@@ -338,7 +347,7 @@ fun NowPlayingView(
                             },
                         contentAlignment = Alignment.BottomCenter,
                     ) {
-                        if (singExpanded && smoothVocal > 0.005f) {
+                        if (singControlExpanded && smoothVocal > 0.005f) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -350,8 +359,12 @@ fun NowPlayingView(
                         Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Rounded.Mic,
-                                contentDescription = "Apple Music Sing",
-                                tint = if (singExpanded && smoothVocal >= 0.24f) Color(0xFF141418) else Color.White,
+                                contentDescription = if (isDeluxeSingReady) "Apple Music Sing" else "Sing Mode (Requires Deluxe AI)",
+                                tint = when {
+                                    !isDeluxeSingReady -> Color.White.copy(alpha = 0.42f)
+                                    singControlExpanded && smoothVocal >= 0.24f -> Color(0xFF141418)
+                                    else -> Color.White
+                                },
                                 modifier = Modifier.size(20.dp),
                             )
                         }

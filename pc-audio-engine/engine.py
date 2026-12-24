@@ -2273,7 +2273,8 @@ def settings(req: SettingsReq):
         if req.smart_dj_enabled is not None:
             player.smart_dj_enabled = bool(req.smart_dj_enabled)
         if req.vocal_volume is not None:
-            player.vocal_volume = float(max(0.0, min(1.0, req.vocal_volume)))
+            # Sing Mode (vocal attenuation) requires Deluxe AI 4-stem separation; keep 1.0 on Standard DSP
+            player.vocal_volume = float(max(0.0, min(1.0, req.vocal_volume))) if _is_pro_packages_installed() else 1.0
         if req.master_volume is not None:
             player.master_volume = float(max(0.0, min(1.0, req.master_volume)))
         if req.spatial_enabled is not None:
