@@ -57,13 +57,13 @@
 
 ## Features
 
-- **Liquid Glass Interface & Animated Cover Art:** Responsive resizable window (`F11` fullscreen + 8-edge resizing), translucent frosted-glass controls, Apple Music animated square covers, dynamic album-color ambient backdrop, and full **Thai / English** UI switching.
-- **Word-by-Word Lyrics, Pronunciation & Translation:** Synced karaoke lyrics with hybrid translation, slang dictionary support, local SQLite caching, and optional **Local LLM (`Ollama / Gemma 4 E2B`)**.
-- **AutoMix DJ Engine:** Smooth beat-matched transitions (`Smart DJ` & `Default DJ`) with real-time tempo matching and closed-loop ML preference tuning.
-- **10-Band Graphic Equalizer & Audio Pipeline:** Precision 10-band DSP EQ (`32 Hz – 16 kHz`) with presets and audio pipeline diagnostics.
+- **Liquid Glass Interface & Animated Cover Art:** Responsive resizable window (`F11` fullscreen + 8-edge resizing), translucent frosted-glass controls, Apple Music animated square covers, dynamic album-color ambient backdrop, **60 FPS default + optional 120 FPS Smooth Mode**, and full **Thai / English** UI switching.
+- **Word-by-Word Lyrics, Pronunciation & Translation:** Synced karaoke lyrics with hybrid translation (**Local LLM `Ollama / Gemma 4 E2B`** → **Firebase Approved DB** → **Google Translate**), automatic same-language skip, and fast CPU Romanization or AI Phonetics.
+- **AutoMix DJ Engine & 50/50 Smart Playlist:** Smooth beat-matched transitions (`Smart DJ` 4-Stem AI on **CUDA / DirectML** & `Default DJ` DSP) with `1+1` staggered preloading (25s cooldown), Sing Mode / Karaoke Mix Lock, and 50/50 dual-style playlist diversity.
+- **10-Band Graphic Equalizer & Surround Sound:** Precision 10-band DSP EQ (`32 Hz – 16 kHz`) with custom presets, keyboard arrow support, speaker clipping protection, and **Surround Sound (`Auto / Headphones / Laptop / 5.1 / 7.1`)**.
 - **Spotify Library Sync (Safe OAuth 2.0 PKCE):** Connect read-only directly on Spotify's official authorization page (encrypted local tokens, no passwords entered in-app) or quick-import any public Spotify playlist URL.
 - **Live YouTube View Counts & Song Info:** Inspect real-time YouTube view counts, likes, album metadata, and release year directly inside Now Playing and Song Info.
-- **Liquid Glass Installer & Online Updates:** Native Acrylic-blur setup wizard on Windows with bilingual setup, optional Local LLM prompt, online patch checks, and in-app bug / missing-lyrics reporting.
+- **Liquid Glass Installer & Hardware Auto-Detect:** Native Acrylic-blur setup wizard on Windows with **HTTP Range Resume + Auto-Retry**, automatic **NVIDIA CUDA / AMD & Intel DirectML / NPU** hardware check, bilingual setup, and safe running-app uninstall guard.
 
 ---
 
