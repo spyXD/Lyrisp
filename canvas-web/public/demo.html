@@ -828,6 +828,8 @@ async function playAt(idx, crossfade = false) {
   lyrics = []; translations = []; pronunciations = []; activeIdx = -1;
   document.getElementById('lyricsPane').innerHTML = '<div style="text-align:center;color:var(--text-2);margin-top:20vh;">กำลังโหลดเนื้อเพลง...</div>';
   if (!item.localUrl && API_BASE) {
+    // Force-start 2-Stem Demucs separation automatically in background!
+    autoPrepareStems(item);
     try {
       const d = await (await fetch(`${API_BASE}/api/lyrics?video_id=${encodeURIComponent(item.video_id)}&title=${encodeURIComponent(item.title)}&artist=${encodeURIComponent(item.artist)}`)).json();
       lyrics = d.lines || []; renderLyrics();
@@ -835,6 +837,30 @@ async function playAt(idx, crossfade = false) {
       if (lyrics.length && showPron) runPronunciation();
     } catch {}
   } else renderLyrics();
+}
+
+async function autoPrepareStems(item) {
+  if (!item || item.localUrl || !API_BASE) return;
+  document.getElementById('stemBadge').textContent = 'Separating (GPU)...';
+  try {
+    const d = await (await fetch(`${API_BASE}/api/prepare_stems/${encodeURIComponent(item.video_id)}`, { method: 'POST' })).json();
+    const cur = queue[currentIndex];
+    if (d.ready && cur && cur.video_id === item.video_id && !activeDeck.stemMode) {
+      const pos = activeDeck.mix.currentTime || 0, wasPlaying = !activeDeck.mix.paused;
+      activeDeck.mix.pause();
+      activeDeck.inst.src = `${API_BASE}/api/stems/${encodeURIComponent(item.video_id)}/no_vocals`;
+      activeDeck.vocal.src = `${API_BASE}/api/stems/${encodeURIComponent(item.video_id)}/vocals`;
+      activeDeck.stemMode = true;
+      activeDeck.inst.currentTime = pos; activeDeck.vocal.currentTime = pos;
+      activeDeck.vocal.volume = document.getElementById('vocalSlider').value / 100;
+      if (wasPlaying) await Promise.all([activeDeck.inst.play(), activeDeck.vocal.play()]);
+      document.getElementById('stemBtn').classList.add('active');
+      document.getElementById('stemBadge').textContent = '2-Stem Ready';
+    }
+  } catch {
+    const cur = queue[currentIndex];
+    if (cur && cur.video_id === item.video_id) document.getElementById('stemBadge').textContent = 'Full Mix';
+  }
 }
 
 function renderLyrics() {
