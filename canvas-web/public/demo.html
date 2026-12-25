@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lyrisp Web Demo — Liquid Glass AI Music Player</title>
+<link rel="icon" type="image/png" href="/lyrisp-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #08090f;
+    --glass: rgba(255, 255, 255, 0.08);
+    --glass-strong: rgba(255, 255, 255, 0.14);
+    --border: rgba(255, 255, 255, 0.16);
+    --accent: #fa243c;
+    --accent-soft: rgba(250, 36, 60, 0.22);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Prompt', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    overflow: hidden;
+  }
+  .ambient {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 20% 20%, rgba(250, 36, 60, 0.28), transparent 55%),
+      radial-gradient(circle at 80% 80%, rgba(59, 130, 246, 0.22), transparent 55%),
+      #08090f;
+    transition: background 0.8s ease;
+  }
+  .app {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    padding: env(safe-area-inset-top, 12px) env(safe-area-inset-right, 16px) env(safe-area-inset-bottom, 12px) env(safe-area-inset-left, 16px);
+    gap: 12px;
+    max-width: 1440px;
+    margin: 0 auto;
+  }
+
+  /* Top Bar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 20px;
+    background: var(--glass);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    flex-shrink: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .brand img { width: 34px; height: 34px; border-radius: 10px; }
+  .brand span { font-weight: 700; font-size: 16px; letter-spacing: 0.2px; }
+  .search-wrap {
+    flex: 1;
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+  }
+  .search-wrap input {
+    flex: 1;
+    min-width: 0;
+    padding: 9px 14px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.35);
+    color: #fff;
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
+  }
+  .search-wrap input:focus { border-color: var(--accent); }
+  .btn {
+    padding: 9px 15px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--glass-strong);
+    color: #fff;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: transform 0.12s, background 0.15s;
+  }
+  .btn:active { transform: scale(0.96); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); }
+  .status-dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: #ef4444; display: inline-block; margin-right: 6px;
+  }
+  .status-dot.ok { background: #22c55e; box-shadow: 0 0 10px #22c55e; }
+
+  /* Main Responsive Grid (iPad Landscape = 2 columns, Portrait/Mobile = stacked/tabbed) */
+  .main {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 420px 1fr;
+    gap: 14px;
+  }
+  .panel {
+    border-radius: 26px;
+    background: var(--glass);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(26px);
+    -webkit-backdrop-filter: blur(26px);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* Left Player Panel */
+  .player-panel {
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .art-wrap {
+    width: 100%;
+    max-width: 280px;
+    aspect-ratio: 1;
+    margin: 0 auto;
+    border-radius: 22px;
+    overflow: hidden;
+    background: rgba(255,255,255,0.06);
+    box-shadow: 0 20px 50px rgba(0,0,0,0.55);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .art-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .stem-badge {
+    position: absolute;
+    top: 10px; right: 10px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(0,0,0,0.62);
+    border: 1px solid rgba(255,255,255,0.2);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .track-meta { text-align: center; }
+  .track-title { font-size: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track-artist { font-size: 14px; color: var(--muted); margin-top: 2px; }
+
+  .seek-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+  .seek-row input[type=range] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+  }
+  .play-btn {
+    width: 58px; height: 58px; border-radius: 50%;
+    border: none; background: #fff; color: #0b0d13;
+    font-size: 22px; font-weight: 800; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 10px 28px rgba(255,255,255,0.2);
+  }
+  .sing-box {
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: rgba(0,0,0,0.28);
+    border: 1px solid rgba(255,255,255,0.1);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sing-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
+  .sing-box input[type=range] { width: 100%; accent-color: var(--accent); }
+
+  /* Right Panel: Tabs (Lyrics / Search Results) */
+  .tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+    flex-shrink: 0;
+  }
+  .tab {
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .tab.active {
+    background: var(--accent-soft);
+    border-color: rgba(250, 36, 60, 0.5);
+    color: #fff;
+  }
+  .scroll-area {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .lyric-line {
+    padding: 10px 14px;
+    border-radius: 14px;
+    margin-bottom: 6px;
+    cursor: pointer;
+    transition: all 0.22s ease;
+    opacity: 0.45;
+  }
+  .lyric-line.active {
+    opacity: 1;
+    background: rgba(255,255,255,0.11);
+    transform: scale(1.01);
+  }
+  .lyric-orig { font-size: 21px; font-weight: 700; line-height: 1.35; }
+  .lyric-tr { font-size: 15px; color: #cbd5e1; margin-top: 3px; }
+
+  .result-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px;
+    border-radius: 14px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .result-item:hover { background: rgba(255,255,255,0.08); }
+  .result-item img { width: 52px; height: 52px; border-radius: 10px; object-fit: cover; }
+  .result-info { flex: 1; min-width: 0; }
+  .result-title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .result-sub { font-size: 13px; color: var(--muted); }
+
+  /* Modal for Colab URL */
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(0,0,0,0.7);
+    backdrop-filter: blur(10px);
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 100%; max-width: 480px;
+    border-radius: 24px;
+    background: #141622;
+    border: 1px solid var(--border);
+    padding: 24px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .modal input {
+    padding: 11px 14px; border-radius: 12px;
+    border: 1px solid var(--border); background: rgba(0,0,0,0.4);
+    color: #fff; font-size: 14px; font-family: inherit;
+  }
+
+  /* Portrait iPad & Phone Layout */
+  @media (max-width: 920px) {
+    .main {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto 1fr;
+    }
+    .player-panel {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      padding: 14px;
+      gap: 10px;
+    }
+    .art-wrap { width: 84px; max-width: 84px; margin: 0; border-radius: 14px; }
+    .stem-badge { display: none; }
+    .track-meta { flex: 1; text-align: left; min-width: 140px; }
+    .seek-row, .sing-box { width: 100%; }
+    .controls { width: 100%; }
+    .lyric-orig { font-size: 18px; }
+  }
+  @media (max-width: 560px) {
+    .brand span { display: none; }
+    .topbar { padding: 8px 10px; gap: 8px; }
+    .btn { padding: 8px 11px; font-size: 12.5px; }
+  }
+</style>
+</head>
+<body>
+<div class="ambient" id="ambient"></div>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <img src="/lyrisp-icon.png" alt="Lyrisp">
+      <span>Lyrisp Web Demo</span>
+    </div>
+    <form class="search-wrap" id="searchForm">
+      <input id="searchInput" type="search" placeholder="ค้นหาเพลง หรือศิลปิน..." autocomplete="off">
+      <button class="btn primary" type="submit">ค้นหา</button>
+    </form>
+    <button class="btn" id="connectBtn" type="button">
+      <span class="status-dot" id="statusDot"></span><span id="statusText">Colab</span>
+    </button>
+  </header>
+
+  <main class="main">
+    <section class="panel player-panel">
+      <div class="art-wrap">
+        <img id="coverImg" src="/lyrisp-icon.png" alt="Cover">
+        <span class="stem-badge" id="stemBadge">Full Mix</span>
+      </div>
+      <div class="track-meta">
+        <div class="track-title" id="trackTitle">เลือกเพลงเพื่อเริ่มฟัง</div>
+        <div class="track-artist" id="trackArtist">เชื่อมต่อ Google Colab GPU เพื่อแปล &amp; แยกเสียงร้อง</div>
+      </div>
+
+      <div class="seek-row">
+        <span id="curTime">0:00</span>
+        <input id="seekBar" type="range" min="0" max="100" value="0" step="0.1">
+        <span id="durTime">0:00</span>
+      </div>
+
+      <div class="controls">
+        <button class="btn" id="translateBtn" type="button">แปลไทย (AI)</button>
+        <button class="play-btn" id="playBtn" type="button">▶</button>
+        <button class="btn" id="stemBtn" type="button">แยกเสียงร้อง</button>
+      </div>
+
+      <div class="sing-box">
+        <div class="sing-head">
+          <span>🎤 โหมดร้องเพลง (เสียงร้อง)</span>
+          <span id="vocalPct">100%</span>
+        </div>
+        <input id="vocalSlider" type="range" min="0" max="100" value="100">
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="tabs">
+        <button class="tab active" id="tabLyrics" type="button">เนื้อเพลง &amp; คำแปล</button>
+        <button class="tab" id="tabSearch" type="button">ผลการค้นหา</button>
+        <span id="trProvider" style="margin-left:auto;font-size:12px;color:var(--muted);align-self:center;"></span>
+      </div>
+      <div class="scroll-area" id="lyricsPane">
+        <div style="color:var(--muted);text-align:center;margin-top:48px;font-size:15px;">
+          ค้นหาเพลงด้านบน แล้วกดเล่นได้เลย
+        </div>
+      </div>
+      <div class="scroll-area" id="searchPane" style="display:none;"></div>
+    </section>
+  </main>
+</div>
+
+<div class="modal-backdrop" id="modal">
+  <div class="modal">
+    <h3 style="font-size:20px;">เชื่อมต่อ Google Colab GPU</h3>
+    <p style="font-size:13.5px;color:var(--muted);line-height:1.5;">
+      วางลิงก์ Cloudflare Tunnel จากหน้า Colab (เช่น <code>https://xxxx.trycloudflare.com</code>)
+    </p>
+    <input id="apiInput" type="url" placeholder="https://xxxx.trycloudflare.com">
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button class="btn" id="closeModal" type="button">ปิด</button>
+      <button class="btn primary" id="saveApi" type="button">เชื่อมต่อ</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+let API_BASE = (params.get('api') || localStorage.getItem('lyrisp_colab_api') || '').replace(/\/+$/, '');
+if (params.get('api')) localStorage.setItem('lyrisp_colab_api', API_BASE);
+
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const modal = document.getElementById('modal');
+const apiInput = document.getElementById('apiInput');
+
+// Dual-track Audio for seamless Sing Mode (Instrumental + Vocals) or single Full Mix
+const mixAudio = new Audio();
+const instAudio = new Audio();
+const vocalAudio = new Audio();
+[mixAudio, instAudio, vocalAudio].forEach(a => { a.crossOrigin = 'anonymous'; a.preload = 'auto'; });
+
+let stemMode = false;
+let currentSong = null;
+let lyrics = [];
+let translations = [];
+let activeIdx = -1;
+
+function fmt(sec) {
+  if (!isFinite(sec) || sec < 0) return '0:00';
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+async function checkHealth() {
+  if (!API_BASE) {
+    statusDot.classList.remove('ok');
+    statusText.textContent = 'ยังไม่ต่อ Colab';
+    return false;
+  }
+  try {
+    const r = await fetch(`${API_BASE}/health`);
+    const d = await r.json();
+    if (d.ok) {
+      statusDot.classList.add('ok');
+      statusText.textContent = d.gpu ? `Colab GPU (${d.llm_model || 'AI'})` : 'Colab Connected';
+      return true;
+    }
+  } catch {}
+  statusDot.classList.remove('ok');
+  statusText.textContent = 'เชื่อมต่อไม่ได้';
+  return false;
+}
+
+document.getElementById('connectBtn').onclick = () => { apiInput.value = API_BASE; modal.classList.add('open'); };
+document.getElementById('closeModal').onclick = () => modal.classList.remove('open');
+document.getElementById('saveApi').onclick = async () => {
+  API_BASE = apiInput.value.trim().replace(/\/+$/, '');
+  localStorage.setItem('lyrisp_colab_api', API_BASE);
+  modal.classList.remove('open');
+  await checkHealth();
+};
+
+function setTab(which) {
+  document.getElementById('tabLyrics').classList.toggle('active', which === 'lyrics');
+  document.getElementById('tabSearch').classList.toggle('active', which === 'search');
+  document.getElementById('lyricsPane').style.display = which === 'lyrics' ? 'block' : 'none';
+  document.getElementById('searchPane').style.display = which === 'search' ? 'block' : 'none';
+}
+document.getElementById('tabLyrics').onclick = () => setTab('lyrics');
+document.getElementById('tabSearch').onclick = () => setTab('search');
+
+document.getElementById('searchForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const q = document.getElementById('searchInput').value.trim();
+  if (!q) return;
+  if (!API_BASE) { modal.classList.add('open'); return; }
+  setTab('search');
+  const pane = document.getElementById('searchPane');
+  pane.innerHTML = '<div style="padding:20px;color:var(--muted);">กำลังค้นหา...</div>';
+  try {
+    const res = await fetch(`${API_BASE}/api/search?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    pane.innerHTML = '';
+    (data.results || []).forEach(item => {
+      const div = document.createElement('div');
+      div.className = 'result-item';
+      div.innerHTML = `
+        <img src="${item.thumbnail || '/lyrisp-icon.png'}" alt="">
+        <div class="result-info">
+          <div class="result-title">${item.title}</div>
+          <div class="result-sub">${item.artist} · ${fmt(item.duration)}</div>
+        </div>
+        <button class="btn primary" type="button">เล่น</button>
+      `;
+      div.onclick = () => playTrack(item);
+      pane.appendChild(div);
+    });
+    if (!data.results?.length) pane.innerHTML = '<div style="padding:20px;color:var(--muted);">ไม่พบเพลง</div>';
+  } catch (err) {
+    pane.innerHTML = `<div style="padding:20px;color:#fca5a5;">ค้นหาไม่สำเร็จ: ${err.message}</div>`;
+  }
+};
+
+function renderLyrics() {
+  const pane = document.getElementById('lyricsPane');
+  if (!lyrics.length) {
+    pane.innerHTML = '<div style="color:var(--muted);text-align:center;margin-top:48px;">ไม่พบเนื้อเพลงสำหรับเพลงนี้</div>';
+    return;
+  }
+  pane.innerHTML = '';
+  lyrics.forEach((ln, idx) => {
+    const row = document.createElement('div');
+    row.className = 'lyric-line' + (idx === activeIdx ? ' active' : '');
+    row.id = `ly_${idx}`;
+    const tr = translations[idx] || '';
+    row.innerHTML = `<div class="lyric-orig">${ln.text}</div>${tr ? `<div class="lyric-tr">${tr}</div>` : ''}`;
+    row.onclick = () => seekTo(ln.time_ms / 1000);
+    pane.appendChild(row);
+  });
+}
+
+async function playTrack(item) {
+  currentSong = item;
+  stemMode = false;
+  [mixAudio, instAudio, vocalAudio].forEach(a => { a.pause(); a.src = ''; });
+  document.getElementById('stemBadge').textContent = 'Full Mix';
+  document.getElementById('trackTitle').textContent = item.title;
+  document.getElementById('trackArtist').textContent = item.artist;
+  document.getElementById('coverImg').src = item.thumbnail || '/lyrisp-icon.png';
+  document.getElementById('trProvider').textContent = '';
+  setTab('lyrics');
+
+  mixAudio.src = `${API_BASE}/api/stream/${encodeURIComponent(item.video_id)}`;
+  mixAudio.play().catch(() => {});
+  document.getElementById('playBtn').textContent = '❚❚';
+
+  lyrics = []; translations = []; activeIdx = -1;
+  document.getElementById('lyricsPane').innerHTML = '<div style="color:var(--muted);text-align:center;margin-top:48px;">กำลังโหลดเนื้อเพลง...</div>';
+  try {
+    const r = await fetch(`${API_BASE}/api/lyrics?video_id=${encodeURIComponent(item.video_id)}&title=${encodeURIComponent(item.title)}&artist=${encodeURIComponent(item.artist)}`);
+    const d = await r.json();
+    lyrics = d.lines || [];
+    renderLyrics();
+    if (lyrics.length) translateLyrics();
+  } catch {}
+}
+
+async function translateLyrics() {
+  if (!currentSong || !lyrics.length) return;
+  document.getElementById('trProvider').textContent = 'กำลังแปลด้วย Colab LLM...';
+  try {
+    const r = await fetch(`${API_BASE}/api/translate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video_id: currentSong.video_id,
+        title: currentSong.title,
+        artist: currentSong.artist,
+        target_lang: 'th',
+        lines: lyrics,
+      }),
+    });
+    const d = await r.json();
+    translations = d.translations || [];
+    document.getElementById('trProvider').textContent = d.provider ? `AI: ${d.provider}` : '';
+    renderLyrics();
+  } catch {
+    document.getElementById('trProvider').textContent = 'แปลไม่สำเร็จ';
+  }
+}
+
+document.getElementById('translateBtn').onclick = translateLyrics;
+
+document.getElementById('stemBtn').onclick = async () => {
+  if (!currentSong || !API_BASE) return;
+  const badge = document.getElementById('stemBadge');
+  badge.textContent = 'กำลังแยกเสียง (GPU)...';
+  try {
+    const r = await fetch(`${API_BASE}/api/prepare_stems/${encodeURIComponent(currentSong.video_id)}`, { method: 'POST' });
+    const d = await r.json();
+    if (d.ready) {
+      const pos = mixAudio.currentTime || 0;
+      const wasPlaying = !mixAudio.paused;
+      mixAudio.pause();
+      instAudio.src = `${API_BASE}/api/stems/${encodeURIComponent(currentSong.video_id)}/no_vocals`;
+      vocalAudio.src = `${API_BASE}/api/stems/${encodeURIComponent(currentSong.video_id)}/vocals`;
+      stemMode = true;
+      instAudio.currentTime = pos;
+      vocalAudio.currentTime = pos;
+      vocalAudio.volume = document.getElementById('vocalSlider').value / 100;
+      if (wasPlaying) { await Promise.all([instAudio.play(), vocalAudio.play()]); }
+      badge.textContent = '2-Stem Sing Ready';
+    }
+  } catch {
+    badge.textContent = 'แยกเสียงไม่สำเร็จ';
+  }
+};
+
+function masterAudio() { return stemMode ? instAudio : mixAudio; }
+function seekTo(sec) {
+  if (stemMode) { instAudio.currentTime = sec; vocalAudio.currentTime = sec; }
+  else { mixAudio.currentTime = sec; }
+}
+
+document.getElementById('playBtn').onclick = () => {
+  const m = masterAudio();
+  if (m.paused) {
+    if (stemMode) { instAudio.play(); vocalAudio.play(); } else { mixAudio.play(); }
+    document.getElementById('playBtn').textContent = '❚❚';
+  } else {
+    if (stemMode) { instAudio.pause(); vocalAudio.pause(); } else { mixAudio.pause(); }
+    document.getElementById('playBtn').textContent = '▶';
+  }
+};
+
+document.getElementById('vocalSlider').oninput = (e) => {
+  const v = e.target.value;
+  document.getElementById('vocalPct').textContent = `${v}%`;
+  vocalAudio.volume = v / 100;
+};
+
+document.getElementById('seekBar').oninput = (e) => {
+  const m = masterAudio();
+  if (m.duration) seekTo((e.target.value / 100) * m.duration);
+};
+
+setInterval(() => {
+  const m = masterAudio();
+  if (!m.duration) return;
+  const cur = m.currentTime;
+  document.getElementById('curTime').textContent = fmt(cur);
+  document.getElementById('durTime').textContent = fmt(m.duration);
+  document.getElementById('seekBar').value = (cur / m.duration) * 100;
+  // Sync vocalAudio drift if needed
+  if (stemMode && Math.abs(vocalAudio.currentTime - cur) > 0.12) {
+    vocalAudio.currentTime = cur;
+  }
+  const ms = cur * 1000;
+  let nextIdx = -1;
+  for (let i = 0; i < lyrics.length; i++) {
+    if (lyrics[i].time_ms <= ms + 150) nextIdx = i; else break;
+  }
+  if (nextIdx !== activeIdx) {
+    if (activeIdx >= 0) document.getElementById(`ly_${activeIdx}`)?.classList.remove('active');
+    activeIdx = nextIdx;
+    const el = document.getElementById(`ly_${activeIdx}`);
+    if (el) {
+      el.classList.add('active');
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+}, 200);
+
+checkHealth();
+</script>
+</body>
+</html>
