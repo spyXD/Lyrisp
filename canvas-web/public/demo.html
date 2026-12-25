@@ -520,6 +520,31 @@ const vocalAudio = new Audio();
 [mixAudio, instAudio, vocalAudio].forEach(a => { a.crossOrigin = 'anonymous'; a.preload = 'auto'; });
 
 let stemMode = false, currentSong = null, lyrics = [], translations = [], activeIdx = -1;
+const CLIENT_ID = sessionStorage.getItem('lyrisp_cid') || (() => {
+  const id = 'u_' + Math.random().toString(36).slice(2, 10);
+  sessionStorage.setItem('lyrisp_cid', id);
+  return id;
+})();
+function detectDevice() {
+  const ua = navigator.userAgent || '';
+  if (/iPad|Macintosh.*Mobile/i.test(ua) || (navigator.maxTouchPoints > 1 && /Mac/i.test(ua))) return 'iPad';
+  if (/iPhone|Android.*Mobile/i.test(ua)) return 'Mobile';
+  return 'Desktop';
+}
+function sendHeartbeat(isPlay = false) {
+  if (!API_BASE) return;
+  fetch(`${API_BASE}/api/heartbeat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: CLIENT_ID,
+      device: detectDevice(),
+      song: currentSong ? `${currentSong.title} - ${currentSong.artist}` : '',
+      is_play: isPlay,
+    }),
+  }).catch(() => {});
+}
+setInterval(() => sendHeartbeat(false), 15000);
 
 const PLAY_SVG = '<path d="M8 5v14l11-7z"/>';
 const PAUSE_SVG = '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>';
@@ -618,6 +643,7 @@ async function playTrack(item) {
   mixAudio.play().catch(() => {});
   playIcon.innerHTML = PAUSE_SVG;
   artFrame.classList.add('playing');
+  sendHeartbeat(true);
 
   lyrics = []; translations = []; activeIdx = -1;
   document.getElementById('lyricsPane').innerHTML = '<div class="lyrics-empty"><div>กำลังโหลดเนื้อเพลง...</div></div>';

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lyrisp Live Users — สถิติผู้ใช้งานตอนนี้</title>
+<link rel="icon" type="image/png" href="./lyrisp-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100dvh;
+    background: radial-gradient(circle at 20% 15%, rgba(250,36,60,0.22), transparent 50%),
+                radial-gradient(circle at 80% 85%, rgba(56,189,248,0.18), transparent 55%),
+                #08090f;
+    color: #f8fafc;
+    font-family: 'Prompt', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 24px 18px 40px;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 14px 18px; border-radius: 20px;
+    background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.14);
+    backdrop-filter: blur(20px);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand img { width: 38px; height: 38px; border-radius: 10px; }
+  .brand h1 { font-size: 19px; font-weight: 700; }
+  .brand p { font-size: 12.5px; color: #94a3b8; }
+  .conn-row { display: flex; gap: 8px; align-items: center; }
+  .conn-row input {
+    padding: 8px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(0,0,0,0.35); color: #fff; font-size: 13px; width: 230px; font-family: inherit;
+  }
+  .btn {
+    padding: 8px 14px; border-radius: 12px; border: none;
+    background: #fa243c; color: #fff; font-weight: 600; font-size: 13px; cursor: pointer; font-family: inherit;
+  }
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px;
+  }
+  .stat-card {
+    padding: 20px; border-radius: 22px;
+    background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.14);
+    backdrop-filter: blur(20px);
+  }
+  .stat-card.live {
+    background: linear-gradient(145deg, rgba(34,197,94,0.16), rgba(255,255,255,0.05));
+    border-color: rgba(34,197,94,0.38);
+  }
+  .stat-label { font-size: 13px; color: #94a3b8; display: flex; align-items: center; gap: 7px; }
+  .pulse { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 10px #22c55e; }
+  .stat-val { font-size: 42px; font-weight: 800; margin-top: 6px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .panel {
+    padding: 20px; border-radius: 22px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+    backdrop-filter: blur(20px);
+  }
+  .panel h2 { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+  .session-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,0.25); margin-bottom: 8px;
+    font-size: 13.5px;
+  }
+  .tag {
+    padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: rgba(56,189,248,0.18); color: #7dd3fc;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="header">
+    <div class="brand">
+      <img src="./lyrisp-icon.png" alt="Lyrisp">
+      <div>
+        <h1>Lyrisp Live Users</h1>
+        <p id="statusMsg">รอเชื่อมต่อ Colab Backend</p>
+      </div>
+    </div>
+    <div class="conn-row">
+      <input id="apiInput" type="url" placeholder="https://xxxx.trycloudflare.com">
+      <button class="btn" id="saveBtn" type="button">เชื่อมต่อ</button>
+    </div>
+  </header>
+
+  <section class="grid">
+    <div class="stat-card live">
+      <div class="stat-label"><span class="pulse"></span>ออนไลน์อยู่ตอนนี้</div>
+      <div class="stat-val" id="onlineNow">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">ผู้ใช้งานสะสม (Sessions)</div>
+      <div class="stat-val" id="totalUsers">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">จำนวนครั้งที่เปิดเพลง</div>
+      <div class="stat-val" id="totalPlays">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">เพลงที่แปล/แยกเสียงแล้ว</div>
+      <div class="stat-val" id="cachedCount">0</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>อุปกรณ์ที่กำลังใช้งานอยู่ตอนนี้</h2>
+    <div id="sessionsList" style="color:#94a3b8;font-size:14px;">ยังไม่มีข้อมูล</div>
+  </section>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+let API_BASE = (params.get('api') || localStorage.getItem('lyrisp_colab_api') || '').replace(/\/+$/, '');
+if (params.get('api')) localStorage.setItem('lyrisp_colab_api', API_BASE);
+document.getElementById('apiInput').value = API_BASE;
+
+document.getElementById('saveBtn').onclick = () => {
+  API_BASE = document.getElementById('apiInput').value.trim().replace(/\/+$/, '');
+  localStorage.setItem('lyrisp_colab_api', API_BASE);
+  refresh();
+};
+
+async function refresh() {
+  if (!API_BASE) {
+    document.getElementById('statusMsg').textContent = 'วางลิงก์ Colab Tunnel ด้านขวาเพื่อดูสถิติ';
+    return;
+  }
+  try {
+    const d = await (await fetch(`${API_BASE}/api/stats`)).json();
+    document.getElementById('statusMsg').textContent = `อัปเดตล่าสุด: ${new Date().toLocaleTimeString('th-TH')}`;
+    document.getElementById('onlineNow').textContent = d.online_now ?? 0;
+    document.getElementById('totalUsers').textContent = d.total_unique_users ?? 0;
+    document.getElementById('totalPlays').textContent = d.total_plays ?? 0;
+    document.getElementById('cachedCount').textContent = (d.cached_translations ?? 0) + (d.cached_stems ?? 0);
+
+    const list = document.getElementById('sessionsList');
+    const items = d.active_sessions || [];
+    if (!items.length) {
+      list.innerHTML = '<div style="color:#94a3b8;">ยังไม่มีผู้ใช้งานออนไลน์ในขณะนี้</div>';
+      return;
+    }
+    list.innerHTML = '';
+    items.forEach(s => {
+      const row = document.createElement('div');
+      row.className = 'session-row';
+      row.innerHTML = `
+        <div><span class="tag">${s.device || 'Web'}</span> &nbsp;${s.song ? `กำลังฟัง: <b>${s.song}</b>` : 'กำลังเลือกเพลง'}</div>
+        <div style="color:#94a3b8;font-size:12px;">${s.idle_sec}s ago</div>
+      `;
+      list.appendChild(row);
+    });
+  } catch {
+    document.getElementById('statusMsg').textContent = 'เชื่อมต่อ Colab Backend ไม่ได้';
+  }
+}
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
