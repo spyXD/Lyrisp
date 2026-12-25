@@ -823,7 +823,12 @@ async function playAt(idx, crossfade = false) {
   document.getElementById('playBtnMob').textContent = '❚❚';
   sendHeartbeat(true);
 
-  if (queue.length - 1 - currentIndex < 2) fillRadio(item.video_id);
+  if (queue.length - 1 - currentIndex < 2) await fillRadio(item.video_id);
+  // Preload next song audio in Colab cache so Next / AutoMix is instant
+  const nextTrack = queue[currentIndex + 1];
+  if (nextTrack && !nextTrack.localUrl && API_BASE) {
+    fetch(`${API_BASE}/api/preload/${encodeURIComponent(nextTrack.video_id)}`, { method: 'POST' }).catch(() => {});
+  }
 
   lyrics = []; translations = []; pronunciations = []; activeIdx = -1;
   document.getElementById('lyricsPane').innerHTML = '<div style="text-align:center;color:var(--text-2);margin-top:20vh;">กำลังโหลดเนื้อเพลง...</div>';
@@ -949,7 +954,12 @@ function togglePlay() {
 }
 [document.getElementById('playBtn'), document.getElementById('miniPlay'), document.getElementById('playBtnMob')].forEach(b => b.onclick = togglePlay);
 [document.getElementById('prevBtn'), document.getElementById('miniPrev'), document.getElementById('prevBtnMob')].forEach(b => b.onclick = () => { if (currentIndex > 0) playAt(currentIndex - 1); });
-[document.getElementById('nextBtn'), document.getElementById('miniNext'), document.getElementById('nextBtnMob')].forEach(b => b.onclick = () => { if (currentIndex + 1 < queue.length) playAt(currentIndex + 1); });
+[document.getElementById('nextBtn'), document.getElementById('miniNext'), document.getElementById('nextBtnMob')].forEach(b => b.onclick = () => {
+  if (currentIndex + 1 >= queue.length) return;
+  const singActive = (document.getElementById('vocalSlider').value < 98);
+  const canMix = autoMixEnabled && !singActive && !karaokeMode && !isCrossfading && !masterAudio().paused;
+  playAt(currentIndex + 1, canMix);
+});
 
 document.getElementById('vocalSlider').oninput = (e) => { document.getElementById('vocalPct').textContent = `${e.target.value}%`; activeDeck.vocal.volume = e.target.value / 100; };
 [document.getElementById('seekBar'), document.getElementById('seekBarMob')].forEach(s => s.oninput = (e) => { const m = masterAudio(); if (m.duration) seekTo((e.target.value / 100) * m.duration); });
