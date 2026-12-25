@@ -712,6 +712,14 @@ class ZenithSessionState {
         while (history.size > 50) {
             history.removeAt(history.lastIndex)
         }
+        if (requested.size > 120) {
+            val keep = (queue.map { it.id } + history.take(10).map { it.id }).toHashSet()
+            requested.retainAll(keep)
+        }
+        if (playedNormalizedTitles.size > 120) {
+            val recent = history.take(50).map { normalizeSongTitle(it.song.title) }.toHashSet()
+            playedNormalizedTitles.retainAll(recent)
+        }
     }
 
     /**
@@ -829,7 +837,7 @@ object SmartShuffleScorer {
             val penalty = skippedArtistPenalties[candArtist] ?: 0f
             score -= penalty * 1.5f
         }
-        return score
+        return if (score.isFinite()) score else 0f
     }
 
     fun rankSongs(
@@ -844,23 +852,29 @@ object SmartShuffleScorer {
         seedValence: Double? = null,
         diverseArtistMode: Boolean = false,
     ): List<Song> {
-        val sorted = candidates.sortedByDescending { song ->
-            scoreCandidate(
-                candidate = song,
-                seed = seed,
-                seedBpm = seedBpm,
-                candidateBpm = null,
-                recentArtists = recentArtists,
-                skippedArtistPenalties = skippedArtistPenalties,
-                recentSkippedVideoIds = recentSkippedVideoIds,
-                stepBEnabled = stepBEnabled,
-                seedEnergy = seedEnergy,
-                candidateEnergy = null,
-                seedValence = seedValence,
-                candidateValence = null,
-                diverseArtistMode = diverseArtistMode,
-            ) + (kotlin.random.Random.nextFloat() * 1.25f)
-        }
+        // Pre-compute random jitter outside the comparator so TimSort never sees non-transitive keys.
+        val sorted = candidates
+            .map { song ->
+                val baseScore = scoreCandidate(
+                    candidate = song,
+                    seed = seed,
+                    seedBpm = seedBpm,
+                    candidateBpm = null,
+                    recentArtists = recentArtists,
+                    skippedArtistPenalties = skippedArtistPenalties,
+                    recentSkippedVideoIds = recentSkippedVideoIds,
+                    stepBEnabled = stepBEnabled,
+                    seedEnergy = seedEnergy,
+                    candidateEnergy = null,
+                    seedValence = seedValence,
+                    candidateValence = null,
+                    diverseArtistMode = diverseArtistMode,
+                )
+                val jittered = baseScore + (kotlin.random.Random.nextFloat() * 1.25f)
+                song to (if (jittered.isFinite()) jittered else 0f)
+            }
+            .sortedByDescending { it.second }
+            .map { it.first }
         if (!diverseArtistMode || sorted.size <= 2) return sorted
         // Spread artists evenly while preserving high vibe/beat score
         val pool = sorted.toMutableList()

@@ -1660,7 +1660,11 @@ private fun NowPlayingBackdrop(
             if (result is SuccessResult) {
                 withContext(Dispatchers.Default) {
                     val bmp = result.image.toBitmap()
-                    extractPaletteFromBitmap(bmp)
+                    if (!bmp.isClosed && bmp.width > 0 && bmp.height > 0) {
+                        extractPaletteFromBitmap(bmp)
+                    } else {
+                        null
+                    }
                 }
             } else {
                 null

@@ -174,8 +174,13 @@ def log(msg: str) -> None:
 
 
 def _trim_process_memory() -> None:
-    # Free unused CUDA allocator blocks without forcing Windows SetProcessWorkingSetSize(-1, -1),
-    # which pages out live audio RAM buffers and causes WASAPI output underflows.
+    # Free unused Python stem cycles and CUDA allocator blocks without forcing
+    # Windows SetProcessWorkingSetSize(-1, -1), which pages out live WASAPI buffers.
+    try:
+        import gc
+        gc.collect()
+    except Exception:
+        pass
     if torch is not None:
         try:
             if torch.cuda.is_available():
@@ -3511,40 +3516,40 @@ def _translate_via_ollama_gemma4(
         )
 
         glossary = ""
-        try:
-            p1_prompt = (
-                f"Decode ALL English slang, censored initialisms/backronyms, AAVE idioms, and hip-hop/pop terms in \"{song_title}\" by \"{song_artist}\" BEFORE translating to {target_lang_name}.\n"
-                f"{default_slang_guide}\n\n"
-                f"For EACH line that contains slang, an idiom, or metaphor, write 1 crisp bullet:\n"
-                f"- Line <id> (\"<phrase>\"): <non-literal meaning> -> <natural {target_lang_name} sense>\n\n"
-                f"Full Lyrics:\n{full_ctx}"
-            )
-            with _gpu_ai_lock:
-                r1 = httpx.post(
-                    f"{base_url}/api/chat",
-                    json={
-                        "model": model_name,
-                        "stream": False,
-                        "keep_alive": "2m",
-                        "think": False,
-                        "options": {"num_ctx": 4096, "temperature": 0.15},
-                        "messages": [{"role": "user", "content": p1_prompt}],
-                    },
-                    timeout=18.0,
+        if len(non_empty_indices) <= 20:
+            try:
+                p1_prompt = (
+                    f"Decode ALL English slang, censored initialisms/backronyms, AAVE idioms, and hip-hop/pop terms in \"{song_title}\" by \"{song_artist}\" BEFORE translating to {target_lang_name}.\n"
+                    f"{default_slang_guide}\n\n"
+                    f"For EACH line that contains slang, an idiom, or metaphor, write 1 crisp bullet:\n"
+                    f"- Line <id> (\"<phrase>\"): <non-literal meaning> -> <natural {target_lang_name} sense>\n\n"
+                    f"Full Lyrics:\n{full_ctx}"
                 )
-            if r1.status_code == 200:
-                glossary = r1.json().get("message", {}).get("content", "").strip()[:3200]
-        except Exception as g_exc:
-            log(f"Ollama slang glossary pass skipped: {g_exc}")
+                with _gpu_ai_lock:
+                    r1 = httpx.post(
+                        f"{base_url}/api/chat",
+                        json={
+                            "model": model_name,
+                            "stream": False,
+                            "keep_alive": "2m",
+                            "think": False,
+                            "options": {"num_ctx": 4096, "temperature": 0.15},
+                            "messages": [{"role": "user", "content": p1_prompt}],
+                        },
+                        timeout=18.0,
+                    )
+                if r1.status_code == 200:
+                    glossary = r1.json().get("message", {}).get("content", "").strip()[:3200]
+            except Exception as g_exc:
+                log(f"Ollama slang glossary pass skipped: {g_exc}")
 
         translated_map: dict[int, str] = {}
         pron_map: dict[int, str] = {}
-        # Whole-song single-shot first for full context & slang consistency
-        chunk_size = max(1, len(non_empty_indices))
+        # Chunk into 18-line batches so JSON generation never hits context/timeout limits on song 4+
+        chunk_size = 18
         glossary_block = f"\n[DECODED SLANG GLOSSARY FOR THIS SONG - FOLLOW STRICTLY]\n{glossary}\n" if glossary else ""
         total_chunks = (len(non_empty_indices) + chunk_size - 1) // chunk_size
         for chunk_idx, start_pos in enumerate(range(0, len(non_empty_indices), chunk_size)):
-            is_last_chunk = (chunk_idx == total_chunks - 1)
             batch_ids = non_empty_indices[start_pos:start_pos + chunk_size]
             batch_items = [{"id": idx, "text": lines[idx].text.strip()} for idx in batch_ids]
             batch_json = pyjson.dumps(batch_items, ensure_ascii=False)
@@ -3557,10 +3562,9 @@ def _translate_via_ollama_gemma4(
                 f"You are an expert English/Korean/Japanese-to-{target_lang_name} music lyricist.\n"
                 f"{default_slang_guide}\n"
                 f"{glossary_block}\n"
-                f"[FULL SONG CONTEXT]\n"
-                f"{full_ctx}\n\n"
+                f"Song: \"{song_title}\" by \"{song_artist}\"\n"
                 f"[TASK]\n"
-                f"For EVERY object in the list (song \"{song_title}\" by \"{song_artist}\"), output EXACTLY ONE JSON object with its exact integer \"id\", "
+                f"For EVERY object in the list, output EXACTLY ONE JSON object with its exact integer \"id\", "
                 f"a tiny \"slang\" field noting any idiom/euphemism decoded (or \"\"), {pron_spec}"
                 f"and \"tr\" containing natural, vivid {target_lang_name} lyrics (NEVER word-for-word literal).\n"
                 f"Return ONLY valid JSON: {{\"items\": [{{\"id\": <int>, \"slang\": \"<meaning or empty>\", \"pron\": \"<reading>\", \"tr\": \"<natural {target_lang_name}>\"}}]}}\n\n"
@@ -3568,21 +3572,21 @@ def _translate_via_ollama_gemma4(
             )
             with _gpu_ai_lock:
                 resp = httpx.post(
-                    f"{base_url}/api/chat",
+                    f"{base_url}/api/generate",
                     json={
                         "model": model_name,
+                        "prompt": prompt,
                         "stream": False,
-                        "keep_alive": 0 if is_last_chunk else "2m",
+                        "keep_alive": "90s",
                         "think": False,
                         "format": "json",
-                        "options": {"num_ctx": 4096, "temperature": 0.2},
-                        "messages": [{"role": "user", "content": prompt}],
+                        "options": {"num_ctx": 4096, "num_predict": 1200, "temperature": 0.2},
                     },
                     timeout=45.0,
                 )
             if resp.status_code != 200:
                 continue
-            parsed = _extract_json_payload(resp.json().get("message", {}).get("content", ""))
+            parsed = _extract_json_payload(resp.json().get("response", ""))
             items = parsed.get("items") if isinstance(parsed, dict) else parsed
             if isinstance(items, list):
                 expected_set = set(batch_ids)
@@ -3630,12 +3634,6 @@ def _translate_via_ollama_gemma4(
             return tr_out, pron_out
     except Exception as exc:
         log(f"Ollama gemma4:e2b translation fallback: {exc}")
-    finally:
-        if loaded_model:
-            try:
-                httpx.post(f"{base_url}/api/generate", json={"model": model_name, "keep_alive": 0}, timeout=2.5)
-            except Exception:
-                pass
     return None
 
 
@@ -4528,10 +4526,10 @@ def pronounce_lyrics_endpoint(req: TranslateLyricsReq):
                     "stream": False,
                     "format": "json",
                     "think": False,
-                    "options": {"num_ctx": 4096, "temperature": 0.15},
-                    "keep_alive": 0,
+                    "options": {"num_ctx": 4096, "num_predict": 1200, "temperature": 0.15},
+                    "keep_alive": "90s",
                 },
-                timeout=45.0,
+                timeout=60.0,
             )
         if resp.status_code != 200:
             return {"ok": False, "provider": None, "lines": []}

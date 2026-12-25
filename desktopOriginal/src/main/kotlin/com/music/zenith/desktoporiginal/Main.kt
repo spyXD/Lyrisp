@@ -1192,11 +1192,15 @@ private fun ZenithOriginalApp(
                     val count = meta["frames"]?.jsonPrimitive?.intOrNull ?: 0
                     val fps = meta["fps"]?.jsonPrimitive?.intOrNull ?: 15
                     if (count < 4) continue
-                    val imgs = ArrayList<ImageBitmap>(count)
-                    for (i in 1..count) {
+                    val cappedCount = count.coerceAtMost(90)
+                    val imgs = ArrayList<ImageBitmap>(cappedCount)
+                    for (i in 1..cappedCount) {
                         val bytes = runCatching { http.get("$ENGINE_URL/canvas_frame/$key/$i").readRawBytes() }.getOrNull() ?: continue
                         if (bytes.isNotEmpty()) {
-                            runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }
+                            runCatching {
+                                val bmp = SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap()
+                                if (bmp.width > 0 && bmp.height > 0) bmp else null
+                            }
                                 .getOrNull()
                                 ?.let { imgs.add(it) }
                         }
@@ -1307,23 +1311,27 @@ private fun ZenithOriginalApp(
             val recentArtists = (session.queue.drop(session.currentIndex.coerceAtLeast(0)).take(4).map { it.song.artist.trim().lowercase() } +
                 session.history.take(5).map { it.song.artist.trim().lowercase() }).filter { it.isNotBlank() }
             val tail = session.queue.subList(rerankStart, session.queue.size).toList()
-            val ranked = tail.sortedByDescending { q ->
-                SmartShuffleScorer.scoreCandidate(
-                    candidate = q.song,
-                    seed = cur.song,
-                    seedBpm = cur.bpm,
-                    candidateBpm = q.bpm,
-                    recentArtists = recentArtists,
-                    skippedArtistPenalties = session.skippedArtistPenalties,
-                    recentSkippedVideoIds = session.recentSkippedVideoIds,
-                    stepBEnabled = true,
-                    seedEnergy = cur.energy,
-                    candidateEnergy = q.energy,
-                    seedValence = cur.valence,
-                    candidateValence = q.valence,
-                    diverseArtistMode = (session.playlistStyleMode == "vibe_spread"),
-                )
-            }
+            val ranked = tail
+                .map { q ->
+                    val s = SmartShuffleScorer.scoreCandidate(
+                        candidate = q.song,
+                        seed = cur.song,
+                        seedBpm = cur.bpm,
+                        candidateBpm = q.bpm,
+                        recentArtists = recentArtists,
+                        skippedArtistPenalties = session.skippedArtistPenalties,
+                        recentSkippedVideoIds = session.recentSkippedVideoIds,
+                        stepBEnabled = true,
+                        seedEnergy = cur.energy,
+                        candidateEnergy = q.energy,
+                        seedValence = cur.valence,
+                        candidateValence = q.valence,
+                        diverseArtistMode = (session.playlistStyleMode == "vibe_spread"),
+                    )
+                    q to (if (s.isFinite()) s else 0f)
+                }
+                .sortedByDescending { it.second }
+                .map { it.first }
             for (i in ranked.indices) {
                 session.queue[rerankStart + i] = ranked[i]
             }
