@@ -489,7 +489,7 @@
 
 <script>
 const params = new URLSearchParams(location.search);
-let API_BASE = (params.get('api') || localStorage.getItem('lyrisp_colab_api') || '').replace(/\/+$/, '');
+let API_BASE = (params.get('api') || localStorage.getItem('lyrisp_colab_api') || (location.hostname.endsWith('.trycloudflare.com') ? location.origin : '')).replace(/\/+$/, '');
 if (params.get('api')) localStorage.setItem('lyrisp_colab_api', API_BASE);
 
 const CLIENT_ID = sessionStorage.getItem('lyrisp_cid') || (() => { const id = 'u_' + Math.random().toString(36).slice(2, 10); sessionStorage.setItem('lyrisp_cid', id); return id; })();
