@@ -17,16 +17,22 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollbarStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -55,6 +61,7 @@ import com.music.zenith.data.canvas.AppleMusicCanvas
 import java.net.URLEncoder
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -1190,16 +1197,71 @@ private fun ShelvesFeed(
         }
         return
     }
+    val scope = rememberCoroutineScope()
     LazyColumn(verticalArrangement = Arrangement.spacedBy(26.dp)) {
         items(shelves) { shelf ->
+            val rowState = rememberLazyListState()
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column {
-                    if (shelf.subtitle.isNotBlank()) {
-                        Text(shelf.subtitle.uppercase(), color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (shelf.subtitle.isNotBlank()) {
+                            Text(shelf.subtitle.uppercase(), color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(shelf.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text(shelf.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = if (rowState.canScrollBackward) 0.14f else 0.05f))
+                                .clickable(enabled = rowState.canScrollBackward) {
+                                    scope.launch { rowState.animateScrollBy(-420f) }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.ChevronLeft,
+                                contentDescription = "Scroll Left",
+                                tint = Color.White.copy(alpha = if (rowState.canScrollBackward) 0.92f else 0.30f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = if (rowState.canScrollForward) 0.14f else 0.05f))
+                                .clickable(enabled = rowState.canScrollForward) {
+                                    scope.launch { rowState.animateScrollBy(420f) }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = "Scroll Right",
+                                tint = Color.White.copy(alpha = if (rowState.canScrollForward) 0.92f else 0.30f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                LazyRow(
+                    state = rowState,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(rowState) {
+                            detectHorizontalDragGestures { change, dragAmount ->
+                                change.consume()
+                                scope.launch { rowState.scrollBy(-dragAmount) }
+                            }
+                        }
+                ) {
                     items(shelf.items) { item ->
                         Column(
                             modifier = Modifier
@@ -1230,6 +1292,18 @@ private fun ShelvesFeed(
                         }
                     }
                 }
+                HorizontalScrollbar(
+                    adapter = rememberScrollbarAdapter(rowState),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    style = ScrollbarStyle(
+                        minimalHeight = 16.dp,
+                        thickness = 6.dp,
+                        shape = CircleShape,
+                        hoverDurationMillis = 200,
+                        unhoverColor = Color.White.copy(alpha = 0.16f),
+                        hoverColor = Color.White.copy(alpha = 0.40f)
+                    )
+                )
             }
         }
     }

@@ -2831,7 +2831,7 @@ def _resolve_canvas_media(safe_url: str, tmp_dir: Path) -> str:
             if ".m3u8" not in parsed_path:
                 resp = cl.get(safe_url)
                 _validate_canvas_url(str(resp.url))
-                if resp.status_code == 200 and 1024 <= len(resp.content) <= 35 * 1024 * 1024:
+                if resp.status_code == 200 and len(resp.content) >= 1024:
                     p = tmp_dir / "input.mp4"
                     p.write_bytes(resp.content)
                     return str(p)
@@ -2855,9 +2855,9 @@ def _resolve_canvas_media(safe_url: str, tmp_dir: Path) -> str:
                     w = int(res_m.group(1)) if res_m else 720
                     codecs_m = re.search(r'CODECS="([^"]+)"', line)
                     codecs = (codecs_m.group(1) if codecs_m else "").lower()
-                    # Prefer H.264 (~768px) so CPU ffmpeg decodes full 16s-24s loop in <1s without timing out on 4K HEVC.
+                    # Pick highest available video resolution for full-clarity motion artwork
                     is_avc = "avc1" in codecs
-                    score = (100000 if is_avc else 0) - abs(w - 768)
+                    score = (w * 10) + (1 if is_avc else 0)
                     variants.append((score, vurl))
 
             variant_url = max(variants, key=lambda x: x[0])[1] if variants else master_base
@@ -2890,14 +2890,13 @@ def _resolve_canvas_media(safe_url: str, tmp_dir: Path) -> str:
                     with cl.stream("GET", mp4_url) as dl:
                         _validate_canvas_url(str(dl.url))
                         if dl.status_code == 200:
-                            chunks = bytearray()
-                            for part in dl.iter_bytes(65536):
-                                chunks.extend(part)
-                                if len(chunks) > 35 * 1024 * 1024:
-                                    break
-                            if 1024 <= len(chunks) <= 35 * 1024 * 1024:
-                                p = tmp_dir / "input.mp4"
-                                p.write_bytes(bytes(chunks))
+                            p = tmp_dir / "input.mp4"
+                            with open(p, "wb") as f_out:
+                                total_bytes = 0
+                                for part in dl.iter_bytes(65536):
+                                    f_out.write(part)
+                                    total_bytes += len(part)
+                            if total_bytes >= 1024:
                                 return str(p)
             return variant_url
     except Exception:
@@ -2909,12 +2908,12 @@ def prepare_canvas(url: str):
     """Decode Apple Music / Spotify looping motion artwork (.m3u8/.mp4) into complete cached JPEG frames."""
     safe_url = _validate_canvas_url(url)
     key = hashlib.sha256(safe_url.encode()).hexdigest()[:16]
-    out_dir = CACHE_DIR / f"canvas_v2_{key}"
+    out_dir = CACHE_DIR / f"canvas_v3_{key}"
     done_flag = out_dir / ".done"
     if done_flag.exists():
         existing = sorted(out_dir.glob("frame_*.jpg"))
         if len(existing) >= 4:
-            return {"key": key, "frames": len(existing), "fps": 15}
+            return {"key": key, "frames": len(existing), "fps": 24}
 
     tmp_dir = CACHE_DIR / f".tmp_canvas_{key}_{os.getpid()}_{threading.get_ident()}"
     shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -2927,12 +2926,11 @@ def prepare_canvas(url: str):
             cmd += ["-protocol_whitelist", "https,tls,tcp,crypto", "-rw_timeout", "15000000"]
         cmd += [
             "-i", media_src,
-            "-t", "24",
-            "-vf", "fps=15,scale=480:480:force_original_aspect_ratio=increase,crop=480:480",
-            "-q:v", "4",
-            str(tmp_dir / "frame_%03d.jpg"),
+            "-vf", "fps=24",
+            "-q:v", "2",
+            str(tmp_dir / "frame_%04d.jpg"),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=45, creationflags=NO_WINDOW)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180, creationflags=NO_WINDOW)
         frames = sorted(tmp_dir.glob("frame_*.jpg"))
         if res.returncode != 0 or len(frames) < 4:
             raise HTTPException(status_code=502, detail=f"canvas decode failed: {res.stderr[-200:]}")
@@ -2943,16 +2941,18 @@ def prepare_canvas(url: str):
         if out_dir.exists():
             shutil.rmtree(out_dir, ignore_errors=True)
         os.replace(tmp_dir, out_dir)
-        return {"key": key, "frames": len(frames), "fps": 15}
+        return {"key": key, "frames": len(frames), "fps": 24}
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 @app.get("/canvas_frame/{key}/{idx}")
 def get_canvas_frame(key: str, idx: int):
-    if not re.fullmatch(r"[0-9a-f]{16}", key or "") or idx < 1 or idx > 600:
+    if not re.fullmatch(r"[0-9a-f]{16}", key or "") or idx < 1:
         raise HTTPException(status_code=400, detail="invalid frame request")
-    p = (CACHE_DIR / f"canvas_v2_{key}" / f"frame_{idx:03d}.jpg").resolve()
+    p = (CACHE_DIR / f"canvas_v3_{key}" / f"frame_{idx:04d}.jpg").resolve()
+    if not p.exists():
+        p = (CACHE_DIR / f"canvas_v2_{key}" / f"frame_{idx:03d}.jpg").resolve()
     if not p.exists():
         p = (CACHE_DIR / f"canvas_{key}" / f"frame_{idx:03d}.jpg").resolve()
     if not str(p).startswith(str(CACHE_DIR.resolve())) or not p.exists():

@@ -1192,7 +1192,7 @@ private fun ZenithOriginalApp(
                     val count = meta["frames"]?.jsonPrimitive?.intOrNull ?: 0
                     val fps = meta["fps"]?.jsonPrimitive?.intOrNull ?: 15
                     if (count < 4) continue
-                    val cappedCount = count.coerceAtMost(90)
+                    val cappedCount = count
                     val imgs = ArrayList<ImageBitmap>(cappedCount)
                     for (i in 1..cappedCount) {
                         val bytes = runCatching { http.get("$ENGINE_URL/canvas_frame/$key/$i").readRawBytes() }.getOrNull() ?: continue
