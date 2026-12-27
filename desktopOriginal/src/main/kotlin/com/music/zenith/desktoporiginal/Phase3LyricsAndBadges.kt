@@ -992,15 +992,17 @@ fun AnimatedWordLiftLine(
     inactiveAlpha: Float = 0.40f,
     sungColor: Color = Color.White,
     enableWordLift: Boolean = true,
+    textAlign: TextAlign = TextAlign.Start,
 ) {
     if (line.isWordSynced && line.words.isNotEmpty()) {
         val motionWords = remember(line) { line.toMotionWords() }
         if (motionWords.isNotEmpty()) {
-            val motionStyle = remember(fontSize, lineHeight, fontWeight) {
+            val motionStyle = remember(fontSize, lineHeight, fontWeight, textAlign) {
                 TextStyle(
                     fontSize = fontSize,
                     lineHeight = lineHeight,
                     fontWeight = fontWeight,
+                    textAlign = textAlign,
                 )
             }
             MotionLyricLine(
@@ -1024,6 +1026,7 @@ fun AnimatedWordLiftLine(
         fontSize = fontSize,
         lineHeight = lineHeight,
         fontWeight = fontWeight,
+        textAlign = textAlign,
         onTextLayout = { layout = it },
         modifier = Modifier
             .padding(top = liftInset)
@@ -1450,9 +1453,10 @@ private fun KaraokeSlotBlock(
             .fillMaxWidth()
             .scale(slotScale)
             .then(if (animBlur > 0.2.dp) Modifier.blur(animBlur) else Modifier)
-            .clip(RoundedCornerShape(18.dp))
-            .pcHoverHighlight(RoundedCornerShape(18.dp), Color.White.copy(alpha = 0.05f))
-            .clickable { onSeekMs(item.line.timeMs) }
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+            ) { onSeekMs(item.line.timeMs) }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1492,6 +1496,7 @@ private fun KaraokeSlotBlock(
                 inactiveAlpha = 0.42f,
                 sungColor = Color.White,
                 enableWordLift = wordMotionEnabled,
+                textAlign = textAlign,
             )
         } else {
             Text(
