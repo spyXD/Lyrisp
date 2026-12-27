@@ -421,6 +421,7 @@ enum class ActiveOverlay {
     QUICK_LYRICS,
     QUEUE_DRAWER,
     MINI_SEARCH,
+    KARAOKE_QUEUE,
     EQ_10BAND,
     SONG_MENU,
 }
@@ -513,6 +514,7 @@ class ZenithSessionState {
     var miniSearchQuery by mutableStateOf("")
     var miniSearchResults by mutableStateOf<List<Song>>(emptyList())
     var miniSearching by mutableStateOf(false)
+    val karaokeQueue = mutableStateListOf<QueueItem>()
     val userPlaylists = mutableStateMapOf<String, MutableList<Song>>(
         "Karaoke Party" to mutableListOf(),
         "Chill Mix" to mutableListOf(),

@@ -829,6 +829,18 @@ private fun ZenithOriginalApp(
                         session.seekHoldUntilMs = System.currentTimeMillis() + 900L
                         session.positionSec = 0.0
                         pushSettings(seekSec = 0.0, paused = false)
+                    } else if (session.karaokeMode) {
+                        // In Karaoke Mode: strictly play ONLY from karaokeQueue; stop at end if empty!
+                        if (session.karaokeQueue.isNotEmpty()) {
+                            val nextKaraoke = session.karaokeQueue.removeAt(0)
+                            val insertIdx = (curIdx + 1).coerceIn(0, session.queue.size)
+                            session.queue.add(insertIdx, nextKaraoke)
+                            lastWatchdogTrackId = deckAId
+                            playAtIndexRef.get()?.invoke(insertIdx, true)
+                        } else if (endedMatch) {
+                            lastWatchdogTrackId = deckAId
+                            session.lastPlayedDeckItem?.takeIf { it.id == deckAId }?.let { session.recordHistory(it) }
+                        }
                     } else if (curIdx + 1 < session.queue.size) {
                         val nextPlayableIdx = ((curIdx + 1) until session.queue.size)
                             .firstOrNull { session.queue[it].error == null }
@@ -1489,6 +1501,14 @@ private fun ZenithOriginalApp(
     }
 
     fun playNextTrack() {
+        if (session.karaokeMode) {
+            if (session.karaokeQueue.isEmpty()) return
+            val nextKaraoke = session.karaokeQueue.removeAt(0)
+            val insertIdx = (session.currentIndex + 1).coerceIn(0, session.queue.size)
+            session.queue.add(insertIdx, nextKaraoke)
+            playAtIndex(insertIdx)
+            return
+        }
         val size = session.queue.size
         if (size == 0) return
         val nextIdx = when {
@@ -1905,8 +1925,12 @@ private fun ZenithOriginalApp(
     val desiredNextItem = remember(
         session.currentIndex,
         session.queue.toList(),
+        session.karaokeMode,
+        session.karaokeQueue.toList(),
     ) {
-        if (session.currentIndex < 0) null
+        if (session.karaokeMode) {
+            session.karaokeQueue.firstOrNull { it.error == null }
+        } else if (session.currentIndex < 0) null
         else ((session.currentIndex + 1) until session.queue.size)
             .firstOrNull { session.queue[it].error == null }
             ?.let { session.queue[it] }

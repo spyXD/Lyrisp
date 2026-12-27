@@ -1085,6 +1085,31 @@ fun NowPlayingView(
                     Icon(Icons.Rounded.CloseFullscreen, contentDescription = "Exit Karaoke", tint = AppleRed, modifier = Modifier.size(18.dp))
                 }
             }
+
+            // Bottom-Right Karaoke Queue & Search Button
+            val kQueueOpen = session.activeOverlay == ActiveOverlay.KARAOKE_QUEUE
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 22.dp, bottom = 22.dp)
+                    .zIndex(12f)
+                    .clip(CircleShape)
+                    .background(if (kQueueOpen) AppleRed else Color(0xCC18181E))
+                    .border(0.8.dp, Color.White.copy(alpha = if (kQueueOpen) 0.45f else 0.18f), CircleShape)
+                    .clickable { session.toggleOverlay(ActiveOverlay.KARAOKE_QUEUE) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = "Karaoke Playlist", tint = Color.White, modifier = Modifier.size(17.dp))
+                Text(
+                    uiText("คิวคาราโอเกะ (${session.karaokeQueue.size})", "Karaoke (${session.karaokeQueue.size})"),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(15.dp))
+            }
         } else {
         Row(
             modifier = Modifier
@@ -1150,13 +1175,63 @@ fun NowPlayingView(
         }
         } // end else (non-Karaoke bottom bar)
 
-        // 6. Exclusive Floating Popovers inside NowPlaying (MORE_OPTIONS / AUDIO_OUTPUT / MINI_SEARCH)
+        // 6. Exclusive Floating Popovers inside NowPlaying (MORE_OPTIONS / AUDIO_OUTPUT / KARAOKE_QUEUE)
         AnimatedVisibility(
             visible = session.activeOverlay == ActiveOverlay.MORE_OPTIONS,
-            modifier = Modifier.zIndex(14f).align(Alignment.Center).padding(end = 120.dp),
+            modifier = if (session.karaokeMode) {
+                Modifier.zIndex(14f).align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 84.dp)
+            } else {
+                Modifier.zIndex(14f).align(Alignment.Center).padding(end = 120.dp)
+            },
             enter = popoverEnter,
             exit = popoverExit,
         ) {
+            if (session.karaokeMode) {
+                FrostedPopover(session.playerHaze, width = 228.dp) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        @Composable
+                        fun CompactTile(icon: ImageVector, label: String, activeTint: Color = Color.White, onClick: () -> Unit) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .pcHoverHighlight(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onClick)
+                                    .padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(icon, contentDescription = label, tint = activeTint, modifier = Modifier.size(17.dp))
+                                Text(label, color = Color.White.copy(alpha = 0.9f), fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                        CompactTile(if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", if (isFav) AppleRed else Color.White) {
+                            session.favoriteIds = if (isFav) session.favoriteIds - active.song.videoId else session.favoriteIds + active.song.videoId
+                            session.closeOverlays()
+                        }
+                        CompactTile(Icons.AutoMirrored.Rounded.QueueMusic, uiText("คิว (${session.karaokeQueue.size})", "Queue")) {
+                            session.toggleOverlay(ActiveOverlay.KARAOKE_QUEUE)
+                        }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(bottom = 2.dp))
+                    PopoverRow(Icons.Rounded.MicOff, uiText("ออกจากโหมดคาราโอเกะ", "Exit Karaoke")) {
+                        session.karaokeMode = false
+                        session.closeOverlays()
+                    }
+                    PopoverRow(Icons.Rounded.Equalizer, "Equalizer (${session.eqPreset})") {
+                        session.toggleOverlay(ActiveOverlay.EQ_10BAND)
+                    }
+                    PopoverRow(Icons.Rounded.Tune, uiText("ตั้งค่า (Settings)", "PC Settings")) {
+                        session.closeOverlays(); session.showSettingsDialog = true
+                    }
+                    PopoverRow(Icons.Rounded.SurroundSound, if (session.spatialEnabled) "Spatial: ON" else "Spatial: OFF") {
+                        val next = !session.spatialEnabled
+                        session.spatialEnabled = next
+                        onSpatialToggle(next)
+                        session.closeOverlays()
+                    }
+                    PopoverRow(Icons.Rounded.Close, uiText("ปิดเมนู (Esc)", "Close (Esc)")) { session.closeOverlays() }
+                }
+            } else {
             FrostedPopover(session.playerHaze, width = 278.dp) {
                 Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     @Composable
@@ -1235,11 +1310,16 @@ fun NowPlayingView(
                 }
                 PopoverRow(Icons.Rounded.Close, "Close Menu (Esc)") { session.closeOverlays() }
             }
+            }
         }
 
         AnimatedVisibility(
             visible = session.activeOverlay == ActiveOverlay.AUDIO_OUTPUT,
-            modifier = Modifier.zIndex(14f).align(Alignment.BottomStart).padding(start = 44.dp, bottom = 64.dp),
+            modifier = if (session.karaokeMode) {
+                Modifier.zIndex(14f).align(Alignment.BottomEnd).padding(end = 68.dp, bottom = 84.dp)
+            } else {
+                Modifier.zIndex(14f).align(Alignment.BottomStart).padding(start = 44.dp, bottom = 64.dp)
+            },
             enter = popoverEnter,
             exit = popoverExit,
         ) {
@@ -1250,6 +1330,158 @@ fun NowPlayingView(
                 onOpenPipeline = { session.closeOverlays(); session.showPipelineDialog = true },
                 onOpenEq = { session.toggleOverlay(ActiveOverlay.EQ_10BAND) },
             )
+        }
+
+        // Bottom-Right Karaoke Playlist & Quick Search Popover
+        AnimatedVisibility(
+            visible = session.karaokeMode && session.activeOverlay == ActiveOverlay.KARAOKE_QUEUE,
+            modifier = Modifier.zIndex(14f).align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 80.dp),
+            enter = popoverEnter,
+            exit = popoverExit,
+        ) {
+            FrostedPopover(session.playerHaze, width = 330.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        uiText("คิวคาราโอเกะ (${session.karaokeQueue.size})", "Karaoke Playlist (${session.karaokeQueue.size})"),
+                        color = Color.White,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (session.karaokeQueue.isNotEmpty()) {
+                            Text(
+                                uiText("ล้างคิว", "Clear"),
+                                color = AppleRed,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { session.karaokeQueue.clear() }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(16.dp).clickable { session.closeOverlays() },
+                        )
+                    }
+                }
+
+                // Search input inside Karaoke corner popover
+                OutlinedTextField(
+                    value = session.miniSearchQuery,
+                    onValueChange = { q ->
+                        session.miniSearchQuery = q
+                        onMiniSearch(q)
+                    },
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            uiText("ค้นหาเพลงเพิ่มเข้าคิวคาราโอเกะ...", "Search song for karaoke..."),
+                            color = Color.White.copy(alpha = 0.45f),
+                            fontSize = 12.sp,
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp)) },
+                    trailingIcon = {
+                        if (session.miniSearchQuery.isNotEmpty()) {
+                            IconButton(onClick = { session.miniSearchQuery = ""; session.miniSearchResults = emptyList() }, modifier = Modifier.size(24.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    },
+                    textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 12.5.sp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AppleRed.copy(alpha = 0.75f),
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                        focusedContainerColor = Color.White.copy(alpha = 0.08f),
+                        unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                )
+
+                if (session.miniSearching) {
+                    Text(uiText("กำลังค้นหา...", "Searching..."), color = Color.White.copy(alpha = 0.6f), fontSize = 11.5.sp, modifier = Modifier.padding(vertical = 4.dp))
+                } else if (session.miniSearchResults.isNotEmpty()) {
+                    Text(uiText("ผลการค้นหา (กด + เพื่อเพิ่มเข้าคิว)", "Results (tap + to queue)"), color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, modifier = Modifier.padding(bottom = 4.dp))
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        itemsIndexed(session.miniSearchResults.take(5)) { _, s ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .clickable {
+                                        session.karaokeQueue.add(QueueItem("${s.videoId}_${java.util.UUID.randomUUID().toString().take(6)}", s))
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AsyncImage(
+                                    model = hiResArt(s.thumbnailUrl),
+                                    contentDescription = s.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(s.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(s.artist, color = Color.White.copy(alpha = 0.6f), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Add", tint = AppleRed, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(vertical = 6.dp))
+                }
+
+                if (session.karaokeQueue.isEmpty()) {
+                    Text(
+                        uiText("คิวคาราโอเกะว่าง — จบเพลงนี้แล้วจะหยุดเล่นอัตโนมัติ", "Karaoke playlist empty — stops after current song."),
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        itemsIndexed(session.karaokeQueue) { idx, qItem ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .clickable {
+                                        session.karaokeQueue.removeAt(idx)
+                                        onPlayNextSong(qItem.song)
+                                        session.closeOverlays()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("${idx + 1}", color = AppleRed, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(qItem.song.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(qItem.song.artist, color = Color.White.copy(alpha = 0.6f), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Remove",
+                                    tint = Color.White.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(15.dp).clickable { session.karaokeQueue.removeAt(idx) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
