@@ -1285,9 +1285,9 @@ fun KaraokeLyricsStage(
             .fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
-        val stageFontSize: TextUnit = ((maxWidth.value * 0.068f) + 16f).coerceIn(78f, 118f).sp
-        val sideFontSize: TextUnit = (stageFontSize.value * 0.56f).coerceIn(50f, 70f).sp
-        val outerFontSize: TextUnit = (stageFontSize.value * 0.36f).coerceIn(30f, 44f).sp
+        val stageFontSize: TextUnit = ((maxWidth.value * 0.056f) + 8f).coerceIn(58f, 98f).sp
+        val sideFontSize: TextUnit = (stageFontSize.value * 0.54f).coerceIn(38f, 54f).sp
+        val outerFontSize: TextUnit = (stageFontSize.value * 0.36f).coerceIn(24f, 36f).sp
         val halfViewportPad = (maxHeight * 0.34f).coerceAtLeast(120.dp)
 
         Column(

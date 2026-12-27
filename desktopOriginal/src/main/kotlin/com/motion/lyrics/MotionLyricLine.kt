@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -154,9 +155,10 @@ fun MotionLyricLine(
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val cursive = remember(text) { text.any(::isCursiveChar) }
-    val motionStyle = remember(style, cursive) {
+    val preserveShaping = remember(text) { cursive || text.any { it in '\u0E00'..'\u0E7F' } }
+    val motionStyle = remember(style, cursive, preserveShaping) {
         style.copy(
-            fontFeatureSettings = if (cursive) style.fontFeatureSettings else MotionTuning.NoLigatures,
+            fontFeatureSettings = if (preserveShaping) style.fontFeatureSettings else MotionTuning.NoLigatures,
             letterSpacing = if (cursive) 0.sp else style.letterSpacing,
             color = Color.Unspecified,
             textMotion = TextMotion.Animated
@@ -306,46 +308,74 @@ private fun DrawScope.drawMotion(
         val wIdx = lay.wordIndex[i]
         val wordDone = wIdx >= 0 && wIdx < rt.words.size &&
             rt.head >= rt.words[wIdx].charEnd - 0.001f
+        val useClippedFullLayout = lay.result.layoutInput.text.text.any { it in '\u0E00'..'\u0E7F' }
+        val feather = (rt.fontPx * MotionTuning.SweepFeatherEm).coerceAtLeast(1f)
+        val rtl = lay.rtl[i]
+        val hx = if (rtl) w - dist * w else dist * w
+        val front = feather * 0.6f
+        val back = feather * 0.4f
+        val waiting = rt.words.isNotEmpty() && rt.head <= rt.words.first().charStart + 0.001f
+        val reached = !waiting && (if (rtl) hx - front < w else hx + front > 0f)
+        val settled = !waiting && (if (rtl) hx + back <= 0f else hx - back >= w)
         withTransform({
             translate(0f, dy)
             scale(s, s, pivot)
         }) {
-            if (isCursiveChar(lay.result.layoutInput.text.text[lay.charIndex[i]])) {
-                val pad = rt.fontPx * 0.5f
-                drawIntoCanvas { canvas ->
-                    canvas.saveLayer(
-                        Rect(
-                            tl.x - pad,
-                            tl.y - pad,
-                            tl.x + g.size.width + pad,
-                            tl.y + g.size.height + pad,
-                        ),
-                        cc.plusLayerPaint,
-                    )
-                    drawText(g, color = inactive, topLeft = tl)
-                    canvas.restore()
+            if (useClippedFullLayout) {
+                val line = lay.lineIndex[i]
+                val lineTop = lay.result.getLineTop(line)
+                val lineBottom = lay.result.getLineBottom(line)
+                val prevSameLine = i > 0 && lay.lineIndex[i - 1] == line
+                val nextSameLine = i + 1 < lay.count && lay.lineIndex[i + 1] == line
+                val clipLeft = if (prevSameLine) (lay.right[i - 1] + l) * 0.5f else -MotionTuning.BleedXDp * 4f
+                val clipRight = maxOf(
+                    clipLeft,
+                    if (nextSameLine) (r + lay.left[i + 1]) * 0.5f else lay.result.size.width + MotionTuning.BleedXDp * 4f
+                )
+                clipRect(left = clipLeft, top = lineTop, right = clipRight, bottom = lineBottom) {
+                    drawText(lay.result, color = inactive, topLeft = Offset.Zero, blendMode = BlendMode.Plus)
+                    if (settled || wordDone) {
+                        drawText(lay.result, color = active, topLeft = Offset.Zero, shadow = shadow)
+                    } else if (reached) {
+                        val x0 = l + (if (rtl) hx + back else hx - back)
+                        val x1 = l + (if (rtl) hx - front else hx + front)
+                        val sweepBrush = Brush.horizontalGradient(
+                            colorStops = cc.sweepStops,
+                            startX = x0, endX = x1
+                        )
+                        drawText(lay.result, brush = sweepBrush, topLeft = Offset.Zero, shadow = shadow)
+                    }
                 }
             } else {
-                drawText(g, color = inactive, topLeft = tl, blendMode = BlendMode.Plus)
-            }
-            val feather = (rt.fontPx * MotionTuning.SweepFeatherEm).coerceAtLeast(1f)
-            val rtl = lay.rtl[i]
-            val hx = if (rtl) w - dist * w else dist * w
-            val front = feather * 0.6f
-            val back = feather * 0.4f
-            val waiting = rt.words.isNotEmpty() && rt.head <= rt.words.first().charStart + 0.001f
-            val reached = !waiting && (if (rtl) hx - front < w else hx + front > 0f)
-            val settled = !waiting && (if (rtl) hx + back <= 0f else hx - back >= w)
-            if (settled || wordDone) {
-                drawText(g, color = active, topLeft = tl, shadow = shadow)
-            } else if (reached) {
-                val x0 = if (rtl) hx + back else hx - back
-                val x1 = if (rtl) hx - front else hx + front
-                val sweepBrush = Brush.horizontalGradient(
-                    colorStops = cc.sweepStops,
-                    startX = x0, endX = x1
-                )
-                drawText(g, brush = sweepBrush, topLeft = tl, shadow = shadow)
+                if (isCursiveChar(lay.result.layoutInput.text.text[lay.charIndex[i]])) {
+                    val pad = rt.fontPx * 0.5f
+                    drawIntoCanvas { canvas ->
+                        canvas.saveLayer(
+                            Rect(
+                                tl.x - pad,
+                                tl.y - pad,
+                                tl.x + g.size.width + pad,
+                                tl.y + g.size.height + pad,
+                            ),
+                            cc.plusLayerPaint,
+                        )
+                        drawText(g, color = inactive, topLeft = tl)
+                        canvas.restore()
+                    }
+                } else {
+                    drawText(g, color = inactive, topLeft = tl, blendMode = BlendMode.Plus)
+                }
+                if (settled || wordDone) {
+                    drawText(g, color = active, topLeft = tl, shadow = shadow)
+                } else if (reached) {
+                    val x0 = if (rtl) hx + back else hx - back
+                    val x1 = if (rtl) hx - front else hx + front
+                    val sweepBrush = Brush.horizontalGradient(
+                        colorStops = cc.sweepStops,
+                        startX = x0, endX = x1
+                    )
+                    drawText(g, brush = sweepBrush, topLeft = tl, shadow = shadow)
+                }
             }
         }
         if (sw > 0.01f && rt.sparkle) {
