@@ -1187,48 +1187,15 @@ fun NowPlayingView(
             exit = popoverExit,
         ) {
             if (session.karaokeMode) {
-                FrostedPopover(session.playerHaze, width = 228.dp) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        @Composable
-                        fun CompactTile(icon: ImageVector, label: String, activeTint: Color = Color.White, onClick: () -> Unit) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .pcHoverHighlight(RoundedCornerShape(10.dp))
-                                    .clickable(onClick = onClick)
-                                    .padding(vertical = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(icon, contentDescription = label, tint = activeTint, modifier = Modifier.size(17.dp))
-                                Text(label, color = Color.White.copy(alpha = 0.9f), fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
-                            }
-                        }
-                        CompactTile(if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", if (isFav) AppleRed else Color.White) {
-                            session.favoriteIds = if (isFav) session.favoriteIds - active.song.videoId else session.favoriteIds + active.song.videoId
-                            session.closeOverlays()
-                        }
-                        CompactTile(Icons.AutoMirrored.Rounded.QueueMusic, uiText("คิว (${session.karaokeQueue.size})", "Queue")) {
-                            session.toggleOverlay(ActiveOverlay.KARAOKE_QUEUE)
-                        }
-                    }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(bottom = 2.dp))
-                    PopoverRow(Icons.Rounded.MicOff, uiText("ออกจากโหมดคาราโอเกะ", "Exit Karaoke")) {
+                FrostedPopover(session.playerHaze, width = 216.dp) {
+                    PopoverRow(Icons.Rounded.MicOff, uiText("ปิดโหมดคาราโอเกะ", "Exit Karaoke")) {
                         session.karaokeMode = false
                         session.closeOverlays()
                     }
                     PopoverRow(Icons.Rounded.Equalizer, "Equalizer (${session.eqPreset})") {
                         session.toggleOverlay(ActiveOverlay.EQ_10BAND)
                     }
-                    PopoverRow(Icons.Rounded.Tune, uiText("ตั้งค่า (Settings)", "PC Settings")) {
-                        session.closeOverlays(); session.showSettingsDialog = true
-                    }
-                    PopoverRow(Icons.Rounded.SurroundSound, if (session.spatialEnabled) "Spatial: ON" else "Spatial: OFF") {
-                        val next = !session.spatialEnabled
-                        session.spatialEnabled = next
-                        onSpatialToggle(next)
-                        session.closeOverlays()
-                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(vertical = 2.dp))
                     PopoverRow(Icons.Rounded.Close, uiText("ปิดเมนู (Esc)", "Close (Esc)")) { session.closeOverlays() }
                 }
             } else {
