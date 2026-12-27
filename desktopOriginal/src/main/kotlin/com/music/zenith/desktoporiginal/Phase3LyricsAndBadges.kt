@@ -1286,9 +1286,9 @@ fun KaraokeLyricsStage(
             }
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
-        val stageFontSize: TextUnit = ((maxWidth.value * 0.068f) + 16f).coerceIn(78f, 118f).sp
-        val sideFontSize: TextUnit = (stageFontSize.value * 0.50f).coerceIn(36f, 56f).sp
-        val outerFontSize: TextUnit = (stageFontSize.value * 0.38f).coerceIn(26f, 42f).sp
+        val stageFontSize: TextUnit = ((maxWidth.value * 0.082f) + 32f).coerceIn(118f, 158f).sp
+        val sideFontSize: TextUnit = (stageFontSize.value * 0.48f).coerceIn(56f, 76f).sp
+        val outerFontSize: TextUnit = (stageFontSize.value * 0.30f).coerceIn(34f, 48f).sp
         val wordMotionEnabled = LocalPcGraphicsConfig.current.lyricWordMotion
 
         Column(
@@ -1494,8 +1494,8 @@ private fun KaraokeSlotBlock(
     )
     val textAlign = if (centered) TextAlign.Center else TextAlign.Start
     // Pronunciation strictly 50% of main lyric size in Karaoke mode only
-    val subSize = (fontSize.value * 0.50f).coerceIn(14f, 58f).sp
-    val transSize = (fontSize.value * 0.42f).coerceIn(12f, 48f).sp
+    val subSize = (fontSize.value * 0.50f).coerceIn(18f, 79f).sp
+    val transSize = (fontSize.value * 0.42f).coerceIn(14f, 64f).sp
     Column(
         modifier = Modifier
             .fillMaxWidth()
