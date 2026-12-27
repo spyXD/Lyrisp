@@ -27,6 +27,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
@@ -332,29 +334,36 @@ fun SearchView(
                                     }
                                     val recentRowState = rememberLazyListState()
                                     val recentScope = rememberCoroutineScope()
-                                    LazyRow(
-                                        state = recentRowState,
-                                        horizontalArrangement = Arrangement.spacedBy(recentGap),
+                                    var recentHovered by remember { mutableStateOf(false) }
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .onPointerEvent(PointerEventType.Scroll) { ev ->
-                                                val change = ev.changes.firstOrNull() ?: return@onPointerEvent
-                                                val dx = if (kotlin.math.abs(change.scrollDelta.x) > 0.01f) change.scrollDelta.x else change.scrollDelta.y
-                                                if (kotlin.math.abs(dx) > 0.01f) {
-                                                    val canMove = if (dx > 0f) recentRowState.canScrollForward else recentRowState.canScrollBackward
-                                                    if (canMove) {
-                                                        change.consume()
-                                                        recentScope.launch { recentRowState.animateScrollBy(dx * 160f) }
+                                            .onPointerEvent(PointerEventType.Enter) { recentHovered = true }
+                                            .onPointerEvent(PointerEventType.Exit) { recentHovered = false },
+                                    ) {
+                                        LazyRow(
+                                            state = recentRowState,
+                                            horizontalArrangement = Arrangement.spacedBy(recentGap),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onPointerEvent(PointerEventType.Scroll) { ev ->
+                                                    val change = ev.changes.firstOrNull() ?: return@onPointerEvent
+                                                    val dx = if (kotlin.math.abs(change.scrollDelta.x) > 0.01f) change.scrollDelta.x else change.scrollDelta.y
+                                                    if (kotlin.math.abs(dx) > 0.01f) {
+                                                        val canMove = if (dx > 0f) recentRowState.canScrollForward else recentRowState.canScrollBackward
+                                                        if (canMove) {
+                                                            change.consume()
+                                                            recentScope.launch { recentRowState.animateScrollBy(dx * 420f) }
+                                                        }
                                                     }
                                                 }
-                                            }
-                                            .pointerInput(recentRowState) {
-                                                detectHorizontalDragGestures { change, dragAmount ->
-                                                    change.consume()
-                                                    recentScope.launch { recentRowState.scrollBy(-dragAmount) }
-                                                }
-                                            },
-                                    ) {
+                                                .pointerInput(recentRowState) {
+                                                    detectHorizontalDragGestures { change, dragAmount ->
+                                                        change.consume()
+                                                        recentScope.launch { recentRowState.scrollBy(-dragAmount) }
+                                                    }
+                                                },
+                                        ) {
                                         items(session.recentSearches) { song ->
                                             Row(
                                                 modifier = Modifier
@@ -389,6 +398,45 @@ fun SearchView(
                                                 }
                                             }
                                         }
+                                    }
+
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = recentHovered && recentRowState.canScrollBackward,
+                                        enter = fadeIn(),
+                                        exit = fadeOut(),
+                                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xD8141418))
+                                                .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                                .clickable { recentScope.launch { recentRowState.animateScrollBy(-480f) } },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(Icons.Rounded.ChevronLeft, contentDescription = "Scroll Left", tint = Color.White, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = recentHovered && recentRowState.canScrollForward,
+                                        enter = fadeIn(),
+                                        exit = fadeOut(),
+                                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xD8141418))
+                                                .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                                .clickable { recentScope.launch { recentRowState.animateScrollBy(480f) } },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(Icons.Rounded.ChevronRight, contentDescription = "Scroll Right", tint = Color.White, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
                                     }
                                 }
                             }

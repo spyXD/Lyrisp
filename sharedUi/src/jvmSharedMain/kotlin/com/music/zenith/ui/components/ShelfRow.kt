@@ -1,6 +1,12 @@
 package com.music.zenith.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -11,14 +17,27 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.LaunchedEffect
@@ -195,6 +214,7 @@ fun ShelfRow(
 ) {
     val flow = remember(state) { ShelfScrollFlow() }
     val scrollScope = rememberCoroutineScope()
+    var rowHovered by remember { mutableStateOf(false) }
     LaunchedEffect(state) {
         fun position() = state.firstVisibleItemIndex.toLong() * 1_000_000L + state.firstVisibleItemScrollOffset
         var last = position()
@@ -210,31 +230,76 @@ fun ShelfRow(
     }
     LocalShelfRowChrome.current.Wrap(state) {
         CompositionLocalProvider(LocalShelfScrollFlow provides flow) {
-            LazyRow(
-                modifier = modifier
-                    .onPointerEvent(PointerEventType.Scroll) { ev ->
-                        val change = ev.changes.firstOrNull() ?: return@onPointerEvent
-                        val dx = if (kotlin.math.abs(change.scrollDelta.x) > 0.01f) change.scrollDelta.x else change.scrollDelta.y
-                        if (kotlin.math.abs(dx) > 0.01f) {
-                            val canMove = if (dx > 0f) state.canScrollForward else state.canScrollBackward
-                            if (canMove) {
-                                change.consume()
-                                scrollScope.launch { state.animateScrollBy(dx * 160f) }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPointerEvent(PointerEventType.Enter) { rowHovered = true }
+                    .onPointerEvent(PointerEventType.Exit) { rowHovered = false },
+            ) {
+                LazyRow(
+                    modifier = modifier
+                        .onPointerEvent(PointerEventType.Scroll) { ev ->
+                            val change = ev.changes.firstOrNull() ?: return@onPointerEvent
+                            val dx = if (kotlin.math.abs(change.scrollDelta.x) > 0.01f) change.scrollDelta.x else change.scrollDelta.y
+                            if (kotlin.math.abs(dx) > 0.01f) {
+                                val canMove = if (dx > 0f) state.canScrollForward else state.canScrollBackward
+                                if (canMove) {
+                                    change.consume()
+                                    scrollScope.launch { state.animateScrollBy(dx * 420f) }
+                                }
                             }
                         }
+                        .pointerInput(state) {
+                            detectHorizontalDragGestures { change, dragAmount ->
+                                change.consume()
+                                scrollScope.launch { state.scrollBy(-dragAmount) }
+                            }
+                        },
+                    state = state,
+                    contentPadding = contentPadding,
+                    horizontalArrangement = horizontalArrangement,
+                    flingBehavior = rememberSnapFlingBehavior(lazyListState = state),
+                    content = content,
+                )
+
+                AnimatedVisibility(
+                    visible = rowHovered && state.canScrollBackward,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xD8141418))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                            .clickable { scrollScope.launch { state.animateScrollBy(-520f) } },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = "Scroll Left", tint = Color.White, modifier = Modifier.size(22.dp))
                     }
-                    .pointerInput(state) {
-                        detectHorizontalDragGestures { change, dragAmount ->
-                            change.consume()
-                            scrollScope.launch { state.scrollBy(-dragAmount) }
-                        }
-                    },
-                state = state,
-                contentPadding = contentPadding,
-                horizontalArrangement = horizontalArrangement,
-                flingBehavior = rememberSnapFlingBehavior(lazyListState = state),
-                content = content,
-            )
+                }
+
+                AnimatedVisibility(
+                    visible = rowHovered && state.canScrollForward,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xD8141418))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                            .clickable { scrollScope.launch { state.animateScrollBy(520f) } },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Scroll Right", tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
         }
     }
 }

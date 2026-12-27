@@ -1272,24 +1272,23 @@ fun KaraokeLyricsStage(
     val prevIdx = if (activeIdx > 0) activeIdx - 1 else -1
     val nextIdx = if (curIdx + 1 < sungEntries.size) curIdx + 1 else -1
 
+    val listState = rememberLazyListState()
+    val wordMotionEnabled = LocalPcGraphicsConfig.current.lyricWordMotion
+    LaunchedEffect(curIdx) {
+        if (sungEntries.isNotEmpty() && curIdx in sungEntries.indices) {
+            runCatching { listState.animateScrollToItem(curIdx) }
+        }
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .onPointerEvent(PointerEventType.Scroll) { ev ->
-                val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                val base = activeIdx.coerceAtLeast(0)
-                if (dy > 0f && base + 1 < sungEntries.size) {
-                    onSeekMs(sungEntries[base + 1].line.timeMs)
-                } else if (dy < 0f && base > 0) {
-                    onSeekMs(sungEntries[base - 1].line.timeMs)
-                }
-            }
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
-        val stageFontSize: TextUnit = ((maxWidth.value * 0.082f) + 32f).coerceIn(118f, 158f).sp
-        val sideFontSize: TextUnit = (stageFontSize.value * 0.48f).coerceIn(56f, 76f).sp
-        val outerFontSize: TextUnit = (stageFontSize.value * 0.30f).coerceIn(34f, 48f).sp
-        val wordMotionEnabled = LocalPcGraphicsConfig.current.lyricWordMotion
+        val stageFontSize: TextUnit = ((maxWidth.value * 0.068f) + 16f).coerceIn(78f, 118f).sp
+        val sideFontSize: TextUnit = (stageFontSize.value * 0.56f).coerceIn(50f, 70f).sp
+        val outerFontSize: TextUnit = (stageFontSize.value * 0.36f).coerceIn(30f, 44f).sp
+        val halfViewportPad = (maxHeight * 0.34f).coerceAtLeast(120.dp)
 
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -1298,149 +1297,49 @@ fun KaraokeLyricsStage(
         ) {
             Spacer(Modifier.height(4.dp))
 
-            // 5-Line Centered Karaoke Stage: smoothly glides upward as lines advance, blurring inactive lines
-            AnimatedContent(
-                targetState = curIdx,
+            // Scrollable 5-line focused Karaoke LazyColumn: zero text overlap, supports mouse-wheel scroll!
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth(0.97f)
                     .weight(1f),
-                transitionSpec = {
-                    (slideInVertically(tween(380, easing = AppleCoverEasing)) { it / 5 } +
-                        fadeIn(tween(320, easing = AppleCoverEasing))) togetherWith
-                        (slideOutVertically(tween(340, easing = AppleCoverEasing)) { -it / 5 } +
-                            fadeOut(tween(260, easing = AppleCoverEasing)))
-                },
-                label = "Karaoke5LineStage",
-            ) { stageCurIdx ->
-                val stagePrev2Idx = if (stageCurIdx > 1 && activeIdx >= 0) stageCurIdx - 2 else -1
-                val stagePrevIdx = if (stageCurIdx > 0 && activeIdx >= 0) stageCurIdx - 1 else -1
-                val stageNextIdx = if (stageCurIdx + 1 < sungEntries.size) stageCurIdx + 1 else -1
-                val stageNext2Idx = if (stageCurIdx + 2 < sungEntries.size) stageCurIdx + 2 else -1
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    // 1. TOP-OUTER (-2): Oldest sung line (heavily blurred & dimmed)
-                    val prev2Slot = if (stagePrev2Idx in sungEntries.indices) sungEntries.getOrNull(stagePrev2Idx) else null
-                    if (prev2Slot != null) {
-                        Box(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp), contentAlignment = Alignment.Center) {
-                            KaraokeSlotBlock(
-                                item = prev2Slot,
-                                isSung = false,
-                                showDots = false,
-                                dotsLit = 0,
-                                gapBeforeNextMs = -1L,
-                                fontSize = outerFontSize,
-                                wordMotionEnabled = false,
-                                centered = true,
-                                isPastLine = true,
-                                blurRadius = 3.8.dp,
-                                customAlpha = 0.20f,
-                                positionMsProvider = positionMsProvider,
-                                onSeekMs = onSeekMs,
-                            )
-                        }
+                contentPadding = PaddingValues(vertical = halfViewportPad),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+            ) {
+                itemsIndexed(sungEntries, key = { idx, it -> "${idx}_${it.line.timeMs}" }) { idx, slot ->
+                    val dist = kotlin.math.abs(idx - curIdx)
+                    val isSungNow = activeIdx == idx
+                    val targetSize = when {
+                        isSungNow || (activeIdx < 0 && idx == 0) -> stageFontSize
+                        dist == 1 -> sideFontSize
+                        else -> outerFontSize
                     }
-
-                    // 2. TOP (-1): Previous sung line (softly blurred)
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val prevSlot = if (stagePrevIdx in sungEntries.indices) sungEntries.getOrNull(stagePrevIdx) else null
-                        if (prevSlot != null) {
-                            KaraokeSlotBlock(
-                                item = prevSlot,
-                                isSung = false,
-                                showDots = false,
-                                dotsLit = 0,
-                                gapBeforeNextMs = -1L,
-                                fontSize = sideFontSize,
-                                wordMotionEnabled = false,
-                                centered = true,
-                                isPastLine = true,
-                                blurRadius = 2.2.dp,
-                                positionMsProvider = positionMsProvider,
-                                onSeekMs = onSeekMs,
-                            )
-                        } else {
-                            Spacer(Modifier.height(32.dp))
-                        }
+                    val targetBlur = when {
+                        isSungNow || (activeIdx < 0 && idx == 0) -> 0.dp
+                        dist == 1 -> 2.0.dp
+                        else -> 3.6.dp
                     }
-
-                    // 3. CENTER (0): Currently singing line (Largest + razor sharp + 50% pronunciation + word-by-word animation)
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val curSlot = sungEntries.getOrNull(stageCurIdx)
-                        if (curSlot != null) {
-                            val isSungNow = activeIdx == stageCurIdx
-                            KaraokeSlotBlock(
-                                item = curSlot,
-                                isSung = isSungNow,
-                                showDots = activeIdx < 0 && showCountInDots,
-                                dotsLit = dotsLit,
-                                gapBeforeNextMs = gapBeforeNextMs,
-                                fontSize = stageFontSize,
-                                wordMotionEnabled = wordMotionEnabled,
-                                centered = true,
-                                isPastLine = false,
-                                blurRadius = 0.dp,
-                                positionMsProvider = positionMsProvider,
-                                onSeekMs = onSeekMs,
-                            )
-                        }
+                    val targetAlpha = when {
+                        isSungNow || (activeIdx < 0 && idx == 0) -> 1f
+                        dist == 1 -> if (idx < curIdx) 0.36f else 0.48f
+                        else -> 0.22f
                     }
-
-                    // 4. BOTTOM (+1): Next upcoming line (softly blurred)
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val nextSlot = if (stageNextIdx in sungEntries.indices) sungEntries.getOrNull(stageNextIdx) else null
-                        if (nextSlot != null) {
-                            KaraokeSlotBlock(
-                                item = nextSlot,
-                                isSung = false,
-                                showDots = activeIdx >= 0 && showCountInDots,
-                                dotsLit = dotsLit,
-                                gapBeforeNextMs = gapBeforeNextMs,
-                                fontSize = sideFontSize,
-                                wordMotionEnabled = false,
-                                centered = true,
-                                isPastLine = false,
-                                blurRadius = 1.6.dp,
-                                positionMsProvider = positionMsProvider,
-                                onSeekMs = onSeekMs,
-                            )
-                        } else {
-                            Spacer(Modifier.height(32.dp))
-                        }
-                    }
-
-                    // 5. BOTTOM-OUTER (+2): Further upcoming line (heavily blurred & dimmed)
-                    val next2Slot = if (stageNext2Idx in sungEntries.indices) sungEntries.getOrNull(stageNext2Idx) else null
-                    if (next2Slot != null) {
-                        Box(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
-                            KaraokeSlotBlock(
-                                item = next2Slot,
-                                isSung = false,
-                                showDots = false,
-                                dotsLit = 0,
-                                gapBeforeNextMs = -1L,
-                                fontSize = outerFontSize,
-                                wordMotionEnabled = false,
-                                centered = true,
-                                isPastLine = false,
-                                blurRadius = 3.2.dp,
-                                customAlpha = 0.24f,
-                                positionMsProvider = positionMsProvider,
-                                onSeekMs = onSeekMs,
-                            )
-                        }
-                    }
+                    KaraokeSlotBlock(
+                        item = slot,
+                        isSung = isSungNow,
+                        showDots = if (activeIdx < 0) (idx == 0 && showCountInDots) else (idx == curIdx + 1 && showCountInDots),
+                        dotsLit = dotsLit,
+                        gapBeforeNextMs = gapBeforeNextMs,
+                        fontSize = targetSize,
+                        wordMotionEnabled = isSungNow && wordMotionEnabled,
+                        centered = true,
+                        isPastLine = idx < curIdx,
+                        blurRadius = targetBlur,
+                        customAlpha = targetAlpha,
+                        positionMsProvider = positionMsProvider,
+                        onSeekMs = onSeekMs,
+                    )
                 }
             }
 
@@ -1539,7 +1438,7 @@ private fun KaraokeSlotBlock(
                 line = item.line,
                 positionMsProvider = positionMsProvider,
                 fontSize = fontSize,
-                lineHeight = fontSize * 1.14f,
+                lineHeight = fontSize * 1.38f,
                 fontWeight = FontWeight.ExtraBold,
                 inactiveAlpha = 0.42f,
                 sungColor = Color.White,
@@ -1551,7 +1450,7 @@ private fun KaraokeSlotBlock(
                 text = item.line.text,
                 color = Color.White.copy(alpha = slotAlpha),
                 fontSize = fontSize,
-                lineHeight = fontSize * 1.14f,
+                lineHeight = fontSize * 1.38f,
                 fontWeight = FontWeight.ExtraBold,
                 textAlign = textAlign,
             )
