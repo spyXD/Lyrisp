@@ -9,9 +9,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -42,8 +46,12 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +88,7 @@ private val BROWSE_GENRES = listOf(
     BrowseGenre("ชาร์ตฮิต", "Top Charts", "Top 100 Global Charts", Color(0xFF6B8E23), Color(0xFF3F5710)),
 )
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun SearchView(
     session: ZenithSessionState,
@@ -321,7 +330,31 @@ fun SearchView(
                                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                                         )
                                     }
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(recentGap)) {
+                                    val recentRowState = rememberLazyListState()
+                                    val recentScope = rememberCoroutineScope()
+                                    LazyRow(
+                                        state = recentRowState,
+                                        horizontalArrangement = Arrangement.spacedBy(recentGap),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onPointerEvent(PointerEventType.Scroll) { ev ->
+                                                val change = ev.changes.firstOrNull() ?: return@onPointerEvent
+                                                val dx = if (kotlin.math.abs(change.scrollDelta.x) > 0.01f) change.scrollDelta.x else change.scrollDelta.y
+                                                if (kotlin.math.abs(dx) > 0.01f) {
+                                                    val canMove = if (dx > 0f) recentRowState.canScrollForward else recentRowState.canScrollBackward
+                                                    if (canMove) {
+                                                        change.consume()
+                                                        recentScope.launch { recentRowState.animateScrollBy(dx * 160f) }
+                                                    }
+                                                }
+                                            }
+                                            .pointerInput(recentRowState) {
+                                                detectHorizontalDragGestures { change, dragAmount ->
+                                                    change.consume()
+                                                    recentScope.launch { recentRowState.scrollBy(-dragAmount) }
+                                                }
+                                            },
+                                    ) {
                                         items(session.recentSearches) { song ->
                                             Row(
                                                 modifier = Modifier

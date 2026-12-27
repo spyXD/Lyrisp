@@ -67,7 +67,7 @@ object LocaleTags {
             "id" -> "ID"
             "vi" -> "VN"
             "ms" -> "MY"
-            else -> sysCountry ?: "US"
+            else -> if (sysCountry == null || sysCountry == "US") "TH" else sysCountry
         }
     }
 
@@ -83,7 +83,8 @@ object LocaleTags {
      */
     fun ytSearchGl(appTag: String): String? = when (normalizeAppTag(appTag)) {
         ZH_HANT, ZH_HANS -> ytGl(appTag)
-        else -> null
+        "th" -> "TH"
+        else -> "TH"
     }
 
     fun acceptLanguage(appTag: String): String {

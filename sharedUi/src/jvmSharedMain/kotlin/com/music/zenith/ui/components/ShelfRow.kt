@@ -1,7 +1,15 @@
 package com.music.zenith.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListScope
@@ -176,7 +184,7 @@ fun Modifier.shelfStagger(index: Int): Modifier {
  * Snaps to each cell rather than stopping mid-card: a fling always settles with
  * a column aligned to the leading edge instead of leaving items cut in half.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun ShelfRow(
     contentPadding: PaddingValues,
@@ -186,6 +194,7 @@ fun ShelfRow(
     content: LazyListScope.() -> Unit,
 ) {
     val flow = remember(state) { ShelfScrollFlow() }
+    val scrollScope = rememberCoroutineScope()
     LaunchedEffect(state) {
         fun position() = state.firstVisibleItemIndex.toLong() * 1_000_000L + state.firstVisibleItemScrollOffset
         var last = position()
@@ -202,7 +211,24 @@ fun ShelfRow(
     LocalShelfRowChrome.current.Wrap(state) {
         CompositionLocalProvider(LocalShelfScrollFlow provides flow) {
             LazyRow(
-                modifier = modifier,
+                modifier = modifier
+                    .onPointerEvent(PointerEventType.Scroll) { ev ->
+                        val change = ev.changes.firstOrNull() ?: return@onPointerEvent
+                        val dx = if (kotlin.math.abs(change.scrollDelta.x) > 0.01f) change.scrollDelta.x else change.scrollDelta.y
+                        if (kotlin.math.abs(dx) > 0.01f) {
+                            val canMove = if (dx > 0f) state.canScrollForward else state.canScrollBackward
+                            if (canMove) {
+                                change.consume()
+                                scrollScope.launch { state.animateScrollBy(dx * 160f) }
+                            }
+                        }
+                    }
+                    .pointerInput(state) {
+                        detectHorizontalDragGestures { change, dragAmount ->
+                            change.consume()
+                            scrollScope.launch { state.scrollBy(-dragAmount) }
+                        }
+                    },
                 state = state,
                 contentPadding = contentPadding,
                 horizontalArrangement = horizontalArrangement,
