@@ -1,30 +1,60 @@
 package com.music.zenith.ui.graphics
 
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import coil3.Image
 import coil3.request.ImageRequest
 import coil3.toBitmap
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.ImageInfo
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+private fun emptyFallbackImageBitmap(): ImageBitmap {
+    val bmp = Bitmap()
+    bmp.allocPixels(ImageInfo(1, 1, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
+    bmp.erase(0)
+    bmp.setImmutable()
+    return SkiaImage.makeFromBitmap(bmp).toComposeImageBitmap()
+}
+
 actual fun ImageRequest.Builder.forPixelAccess(): ImageRequest.Builder = this
 
-actual fun Image.toImageBitmap(): ImageBitmap = toBitmap().asComposeImageBitmap()
+actual fun Image.toImageBitmap(): ImageBitmap {
+    val bmp = runCatching { toBitmap() }.getOrNull()
+    if (bmp == null || bmp.isNull || bmp.isEmpty || bmp.width <= 0 || bmp.height <= 0) {
+        return emptyFallbackImageBitmap()
+    }
+    return runCatching {
+        SkiaImage.makeFromBitmap(bmp).toComposeImageBitmap()
+    }.getOrElse {
+        emptyFallbackImageBitmap()
+    }
+}
 
 actual fun imageBitmapOf(pixels: IntArray, width: Int, height: Int): ImageBitmap {
-    val bmp = Bitmap()
-    val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.PREMUL)
-    val bytes = ByteBuffer.allocate(pixels.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-    for (argb in pixels) {
-        bytes.putInt(argb)
+    if (width <= 0 || height <= 0 || pixels.size < width * height) {
+        return emptyFallbackImageBitmap()
     }
-    bmp.installPixels(info, bytes.array(), width * 4)
-    return bmp.asComposeImageBitmap()
+    return runCatching {
+        val count = width * height
+        val bmp = Bitmap()
+        val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.PREMUL)
+        val bytes = ByteBuffer.allocate(count * 4).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until count) {
+            bytes.putInt(pixels[i])
+        }
+        if (!bmp.installPixels(info, bytes.array(), width * 4)) {
+            return@runCatching emptyFallbackImageBitmap()
+        }
+        bmp.setImmutable()
+        SkiaImage.makeFromBitmap(bmp).toComposeImageBitmap()
+    }.getOrElse {
+        emptyFallbackImageBitmap()
+    }
 }
 
 actual fun paletteSwatches(image: ImageBitmap, maxColors: Int, clearFilters: Boolean): List<Swatch> {
