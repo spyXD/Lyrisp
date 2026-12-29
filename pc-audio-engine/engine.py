@@ -39,6 +39,8 @@ if (_MODELS_DIR / "huggingface").exists():
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+if sys.platform == "darwin":
+    os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 # Cap CPU math-library threads so AI/DSP work cannot starve the real-time audio callback thread
 _CPU_THREAD_CAP = str(max(2, min(4, (os.cpu_count() or 4) // 3)))
 for _thr_var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
@@ -4058,15 +4060,19 @@ def upgrade_to_pro():
                         )
             else:
                 if sys.platform == "darwin" and platform.machine().lower() == "x86_64":
-                    torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "numpy<2", "torch==2.2.2", "torchaudio==2.2.2", "torchvision==0.17.2"]
+                    torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "--index-url", "https://download.pytorch.org/whl/cpu", "torch==2.2.2", "torchaudio==2.2.2", "torchvision==0.17.2"]
                 else:
                     torch_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "torch", "torchaudio", "torchvision"]
 
                 _run_pip_tracked(torch_cmd, engine_dir, dl_cache, 0.05, 0.72, 2800.0, 0, "Downloading PyTorch")
                 base_b = _dir_bytes(dl_cache)
                 if req_full.exists():
+                    req_cmd = [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location"]
+                    if sys.platform == "darwin" and platform.machine().lower() == "x86_64":
+                        req_cmd.extend(["numpy<2", "numba<0.61", "llvmlite<0.44", "demucs==4.0.1"])
+                    req_cmd.extend(["-r", str(req_full)])
                     _run_pip_tracked(
-                        [py, "-m", "pip", "install", "--break-system-packages", "--no-warn-script-location", "-r", str(req_full)],
+                        req_cmd,
                         engine_dir, dl_cache, 0.72, 0.90, 3200.0, base_b, "Downloading Demucs v4 & CUE-DETR",
                     )
 
