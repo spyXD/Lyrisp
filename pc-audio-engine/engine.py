@@ -2272,6 +2272,15 @@ class Player:
             outdata[:n, 6] = side_l * 0.58   # Side Left (7.1)
             outdata[:n, 7] = side_r * 0.58   # Side Right (7.1)
 
+    def _stream_latency_ms(self) -> float:
+        try:
+            s = getattr(self, "stream", None)
+            if s is not None and getattr(s, "latency", None) is not None:
+                return float(s.latency) * 1000.0
+        except Exception:
+            pass
+        return 35.0
+
     def _callback(self, outdata, frames, time_info, status) -> None:
         cb_t0 = time.perf_counter()
         if status:
@@ -2281,7 +2290,12 @@ class Player:
         with self.lock:
             sr = self.stream_samplerate
             if sr == SAMPLE_RATE:
-                pcm = self._render_pcm_locked(frames)
+                if _party_mgr.mode == "client":
+                    pcm = _party_mgr.pull_client_pcm(frames, self._stream_latency_ms())
+                else:
+                    pcm = self._render_pcm_locked(frames)
+                    if pcm is not None and _party_mgr.mode == "host":
+                        pcm = _party_mgr.process_host_pcm(pcm, self._stream_latency_ms())
                 if pcm is not None:
                     self._write_out_channels(outdata, pcm, len(pcm))
                 return
@@ -2291,7 +2305,12 @@ class Player:
             self._resamp_frac += frames * step
             src_n = int(self._resamp_frac)
             self._resamp_frac -= src_n
-            pcm = self._render_pcm_locked(max(1, src_n))
+            if _party_mgr.mode == "client":
+                pcm = _party_mgr.pull_client_pcm(max(1, src_n), self._stream_latency_ms())
+            else:
+                pcm = self._render_pcm_locked(max(1, src_n))
+                if pcm is not None and _party_mgr.mode == "host":
+                    pcm = _party_mgr.process_host_pcm(pcm, self._stream_latency_ms())
             if pcm is None:
                 return
             if self._resamp_prev is not None:
@@ -4732,6 +4751,495 @@ def translate_lyrics_endpoint(req: TranslateLyricsReq):
         "pron_lines": [],
         "hitl_status": "google_fallback",
     }
+
+
+# --------------------------------------------------------------------------- #
+# LAN Party Audio Sync (Host streams mixed PCM -> Clients with RTT clock sync)
+# --------------------------------------------------------------------------- #
+class LanPartyManager:
+    MAGIC = b"LYRP"
+    MSG_PING = 1
+    MSG_PONG = 2
+    MSG_AUDIO = 3
+    HDR_FMT = "!4sBdI"
+    HDR_SIZE = 17
+    PORT_TCP = 8766
+    PORT_UDP = 8767
+
+    def __init__(self) -> None:
+        import collections
+        import queue as _queue
+        self._collections = collections
+        self._queue_mod = _queue
+        self.mode: str = "off"  # "off" | "host" | "client"
+        self.port: int = self.PORT_TCP
+        self.host_ip: str = ""
+        self.sync_buffer_ms: float = 140.0
+        self.fine_offset_ms: float = 0.0
+        self.rtt_ms: float = 0.0
+        self.clock_offset_ms: float = 0.0
+        self.host_latency_ms: float = 35.0
+        self.last_error: Optional[str] = None
+        self._lock = threading.Lock()
+        self._stop_ev = threading.Event()
+        # Host state
+        self._server_sock = None
+        self._clients: list = []
+        self._tx_queue = _queue.Queue(maxsize=48)
+        self._host_delay_buf = collections.deque()
+        self._host_delay_samples: int = 0
+        # Client state
+        self._client_sock = None
+        self._rx_frames = collections.deque()  # list of (play_at_local_ms, np.ndarray float32 (N,2))
+        self._rx_cur_arr: Optional[np.ndarray] = None
+        self._rx_cur_pos: int = 0
+        # LAN discovery
+        self._discovered: dict[str, dict] = {}
+        self._disc_started = False
+
+    @staticmethod
+    def _now_ms() -> float:
+        return time.monotonic() * 1000.0
+
+    @staticmethod
+    def get_lan_ip() -> str:
+        import socket
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.settimeout(0.5)
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            s.close()
+            return ip
+        except Exception:
+            try:
+                return socket.gethostbyname(socket.gethostname())
+            except Exception:
+                return "127.0.0.1"
+
+    def ensure_discovery_listener(self) -> None:
+        if self._disc_started:
+            return
+        self._disc_started = True
+        threading.Thread(target=self._udp_discover_loop, daemon=True, name="PartyDiscover").start()
+
+    def _udp_discover_loop(self) -> None:
+        import json as _json
+        import socket
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if hasattr(socket, "SO_REUSEPORT"):
+                try:
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+                except Exception:
+                    pass
+            sock.bind(("", self.PORT_UDP))
+            sock.settimeout(2.0)
+        except Exception:
+            return
+        my_ip = self.get_lan_ip()
+        while True:
+            try:
+                data, addr = sock.recvfrom(2048)
+                info = _json.loads(data.decode("utf-8", errors="ignore"))
+                ip = str(info.get("ip") or addr[0])
+                if ip == my_ip and self.mode == "host":
+                    continue
+                with self._lock:
+                    self._discovered[ip] = {
+                        "name": str(info.get("name") or ip),
+                        "ip": ip,
+                        "port": int(info.get("port") or self.PORT_TCP),
+                        "track": str(info.get("track") or ""),
+                        "seen": time.monotonic(),
+                    }
+            except socket.timeout:
+                now = time.monotonic()
+                with self._lock:
+                    stale = [k for k, v in self._discovered.items() if now - v["seen"] > 7.0]
+                    for k in stale:
+                        self._discovered.pop(k, None)
+            except Exception:
+                time.sleep(0.5)
+
+    def stop_all(self) -> None:
+        self._stop_ev.set()
+        self.mode = "off"
+        self.last_error = None
+        with self._lock:
+            if self._server_sock is not None:
+                try:
+                    self._server_sock.close()
+                except Exception:
+                    pass
+                self._server_sock = None
+            for c in list(self._clients):
+                try:
+                    c.close()
+                except Exception:
+                    pass
+            self._clients.clear()
+            if self._client_sock is not None:
+                try:
+                    self._client_sock.close()
+                except Exception:
+                    pass
+                self._client_sock = None
+            self._host_delay_buf.clear()
+            self._host_delay_samples = 0
+            self._rx_frames.clear()
+            self._rx_cur_arr = None
+            self._rx_cur_pos = 0
+        while not self._tx_queue.empty():
+            try:
+                self._tx_queue.get_nowait()
+            except Exception:
+                break
+
+    def start_host(self, sync_buffer_ms: float = 140.0) -> dict:
+        import socket
+        self.stop_all()
+        self._stop_ev.clear()
+        self.sync_buffer_ms = float(np.clip(sync_buffer_ms, 60.0, 400.0))
+        self.host_ip = self.get_lan_ip()
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("0.0.0.0", self.port))
+        srv.listen(8)
+        srv.settimeout(1.0)
+        self._server_sock = srv
+        self.mode = "host"
+        threading.Thread(target=self._host_accept_loop, args=(srv,), daemon=True, name="PartyHostAccept").start()
+        threading.Thread(target=self._host_broadcast_loop, daemon=True, name="PartyHostTx").start()
+        threading.Thread(target=self._host_beacon_loop, daemon=True, name="PartyHostBeacon").start()
+        log(f"LAN Party Host started at {self.host_ip}:{self.port} (sync buffer {self.sync_buffer_ms:.0f} ms)")
+        return self.status()
+
+    def _host_beacon_loop(self) -> None:
+        import json as _json
+        import socket
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        except Exception:
+            pass
+        hostname = socket.gethostname()
+        while not self._stop_ev.is_set() and self.mode == "host":
+            try:
+                p = globals().get("player")
+                trk = ""
+                if p is not None and p.deck_a is not None:
+                    trk = p.deck_a.title or ""
+                msg = _json.dumps({
+                    "name": hostname,
+                    "ip": self.host_ip,
+                    "port": self.port,
+                    "track": trk,
+                }).encode("utf-8")
+                sock.sendto(msg, ("255.255.255.255", self.PORT_UDP))
+            except Exception:
+                pass
+            time.sleep(1.5)
+        try:
+            sock.close()
+        except Exception:
+            pass
+
+    def _host_accept_loop(self, srv) -> None:
+        import socket
+        while not self._stop_ev.is_set() and self.mode == "host":
+            try:
+                conn, addr = srv.accept()
+                conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                conn.settimeout(5.0)
+                with self._lock:
+                    self._clients.append(conn)
+                threading.Thread(target=self._host_client_rx_loop, args=(conn,), daemon=True).start()
+                log(f"LAN Party client connected: {addr[0]}")
+            except socket.timeout:
+                continue
+            except Exception:
+                break
+
+    @staticmethod
+    def _recv_exact(sock, n: int) -> Optional[bytes]:
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = sock.recv(n - len(buf))
+            if not chunk:
+                return None
+            buf.extend(chunk)
+        return bytes(buf)
+
+    def _host_client_rx_loop(self, conn) -> None:
+        import struct
+        while not self._stop_ev.is_set() and self.mode == "host":
+            try:
+                hdr = self._recv_exact(conn, self.HDR_SIZE)
+                if not hdr:
+                    break
+                magic, mtype, ts_ms, plen = struct.unpack(self.HDR_FMT, hdr)
+                if magic != self.MAGIC:
+                    break
+                if plen > 0:
+                    _ = self._recv_exact(conn, plen)
+                if mtype == self.MSG_PING:
+                    p = globals().get("player")
+                    hlat = p._stream_latency_ms() if p is not None else 35.0
+                    payload = struct.pack("!dd", self._now_ms(), hlat)
+                    pkt = struct.pack(self.HDR_FMT, self.MAGIC, self.MSG_PONG, ts_ms, len(payload)) + payload
+                    conn.sendall(pkt)
+            except Exception:
+                break
+        with self._lock:
+            if conn in self._clients:
+                self._clients.remove(conn)
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+    def _host_broadcast_loop(self) -> None:
+        import struct
+        while not self._stop_ev.is_set() and self.mode == "host":
+            try:
+                play_at_ms, pcm_bytes = self._tx_queue.get(timeout=0.5)
+            except Exception:
+                continue
+            pkt = struct.pack(self.HDR_FMT, self.MAGIC, self.MSG_AUDIO, play_at_ms, len(pcm_bytes)) + pcm_bytes
+            dead = []
+            with self._lock:
+                targets = list(self._clients)
+            for c in targets:
+                try:
+                    c.sendall(pkt)
+                except Exception:
+                    dead.append(c)
+            if dead:
+                with self._lock:
+                    for c in dead:
+                        if c in self._clients:
+                            self._clients.remove(c)
+                        try:
+                            c.close()
+                        except Exception:
+                            pass
+
+    def process_host_pcm(self, pcm: np.ndarray, host_latency_ms: float) -> np.ndarray:
+        """Broadcast rendered PCM with scheduled timestamp & apply matching local lookahead delay."""
+        self.host_latency_ms = host_latency_ms
+        n = len(pcm)
+        play_at_ms = self._now_ms() + self.sync_buffer_ms + host_latency_ms
+        try:
+            pcm_i16 = np.clip(pcm * 32767.0, -32768.0, 32767.0).astype("<i2", copy=False).tobytes()
+            self._tx_queue.put_nowait((play_at_ms, pcm_i16))
+        except Exception:
+            pass
+        # Local delay FIFO so host speakers emit at the same scheduled play_at_ms as LAN clients
+        target_delay_samples = int(round(self.sync_buffer_ms * SAMPLE_RATE / 1000.0))
+        self._host_delay_buf.append(pcm.copy())
+        self._host_delay_samples += n
+        if self._host_delay_samples <= target_delay_samples:
+            return np.zeros((n, 2), dtype=np.float32)
+        out = np.zeros((n, 2), dtype=np.float32)
+        pos = 0
+        while pos < n and self._host_delay_buf:
+            blk = self._host_delay_buf[0]
+            take = min(n - pos, len(blk))
+            out[pos:pos + take] = blk[:take]
+            pos += take
+            self._host_delay_samples -= take
+            if take == len(blk):
+                self._host_delay_buf.popleft()
+            else:
+                self._host_delay_buf[0] = blk[take:]
+        return out
+
+    def join_client(self, host_ip: str, port: int = 8766, fine_offset_ms: float = 0.0) -> dict:
+        import socket
+        self.stop_all()
+        self._stop_ev.clear()
+        self.host_ip = host_ip.strip()
+        self.port = int(port)
+        self.fine_offset_ms = float(np.clip(fine_offset_ms, -250.0, 250.0))
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(5.0)
+        sock.connect((self.host_ip, self.port))
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self._client_sock = sock
+        self.mode = "client"
+        threading.Thread(target=self._client_rx_loop, args=(sock,), daemon=True, name="PartyClientRx").start()
+        threading.Thread(target=self._client_ping_loop, args=(sock,), daemon=True, name="PartyClientPing").start()
+        log(f"LAN Party joined host {self.host_ip}:{self.port}")
+        return self.status()
+
+    def _client_ping_loop(self, sock) -> None:
+        import struct
+        # 5 rapid pings at startup for fast RTT/clock lock, then every 4s
+        for i in range(5):
+            if self._stop_ev.is_set() or self.mode != "client":
+                return
+            try:
+                pkt = struct.pack(self.HDR_FMT, self.MAGIC, self.MSG_PING, self._now_ms(), 0)
+                sock.sendall(pkt)
+            except Exception:
+                return
+            time.sleep(0.15)
+        while not self._stop_ev.is_set() and self.mode == "client":
+            time.sleep(4.0)
+            if self._stop_ev.is_set() or self.mode != "client":
+                break
+            try:
+                pkt = struct.pack(self.HDR_FMT, self.MAGIC, self.MSG_PING, self._now_ms(), 0)
+                sock.sendall(pkt)
+            except Exception:
+                break
+
+    def _client_rx_loop(self, sock) -> None:
+        import struct
+        best_rtt = 99999.0
+        while not self._stop_ev.is_set() and self.mode == "client":
+            try:
+                hdr = self._recv_exact(sock, self.HDR_SIZE)
+                if not hdr:
+                    break
+                magic, mtype, ts_ms, plen = struct.unpack(self.HDR_FMT, hdr)
+                if magic != self.MAGIC:
+                    break
+                payload = self._recv_exact(sock, plen) if plen > 0 else b""
+                if payload is None:
+                    break
+                if mtype == self.MSG_PONG and len(payload) == 16:
+                    t3 = self._now_ms()
+                    rtt = max(0.2, t3 - ts_ms)
+                    host_now, hlat = struct.unpack("!dd", payload)
+                    self.host_latency_ms = hlat
+                    offset = host_now - (ts_ms + rtt * 0.5)
+                    if rtt <= best_rtt * 1.35 or self.rtt_ms <= 0.0:
+                        best_rtt = min(best_rtt, rtt)
+                        self.rtt_ms = round(rtt, 1)
+                        self.clock_offset_ms = offset if self.clock_offset_ms == 0.0 else (self.clock_offset_ms * 0.7 + offset * 0.3)
+                elif mtype == self.MSG_AUDIO and plen > 0:
+                    arr = np.frombuffer(payload, dtype="<i2").astype(np.float32) * (1.0 / 32768.0)
+                    if len(arr) >= 2:
+                        stereo = arr[: (len(arr) // 2) * 2].reshape(-1, 2)
+                        play_local_ms = ts_ms - self.clock_offset_ms
+                        with self._lock:
+                            self._rx_frames.append((play_local_ms, stereo))
+                            while len(self._rx_frames) > 60:
+                                self._rx_frames.popleft()
+            except Exception as exc:
+                self.last_error = str(exc)
+                break
+        if self.mode == "client":
+            self.stop_all()
+
+    def pull_client_pcm(self, frames: int, client_latency_ms: float) -> np.ndarray:
+        out = np.zeros((frames, 2), dtype=np.float32)
+        now_play_ms = self._now_ms() + client_latency_ms - self.fine_offset_ms
+        with self._lock:
+            # Drop stale frames > 45ms behind target schedule to stay tightly in sync
+            while self._rx_frames and self._rx_frames[0][0] < now_play_ms - 45.0:
+                self._rx_frames.popleft()
+                self._rx_cur_arr = None
+                self._rx_cur_pos = 0
+            # Wait if next frame is still > 18ms in the future
+            if self._rx_cur_arr is None:
+                if not self._rx_frames or self._rx_frames[0][0] > now_play_ms + 18.0:
+                    return out
+            pos = 0
+            while pos < frames:
+                if self._rx_cur_arr is None:
+                    if not self._rx_frames:
+                        break
+                    _, self._rx_cur_arr = self._rx_frames.popleft()
+                    self._rx_cur_pos = 0
+                avail = len(self._rx_cur_arr) - self._rx_cur_pos
+                take = min(frames - pos, avail)
+                out[pos:pos + take] = self._rx_cur_arr[self._rx_cur_pos:self._rx_cur_pos + take]
+                pos += take
+                self._rx_cur_pos += take
+                if self._rx_cur_pos >= len(self._rx_cur_arr):
+                    self._rx_cur_arr = None
+                    self._rx_cur_pos = 0
+        return out
+
+    def status(self) -> dict:
+        self.ensure_discovery_listener()
+        with self._lock:
+            hosts = [
+                {"name": v["name"], "ip": v["ip"], "port": v["port"], "track": v["track"]}
+                for v in self._discovered.values()
+            ]
+            c_count = len(self._clients)
+        return {
+            "mode": self.mode,
+            "host_ip": self.host_ip or self.get_lan_ip(),
+            "port": self.port,
+            "clients_count": c_count,
+            "rtt_ms": round(self.rtt_ms, 1),
+            "sync_buffer_ms": round(self.sync_buffer_ms, 1),
+            "fine_offset_ms": round(self.fine_offset_ms, 1),
+            "error": self.last_error,
+            "discovered_hosts": hosts,
+        }
+
+
+_party_mgr = LanPartyManager()
+
+
+class PartyHostReq(BaseModel):
+    sync_buffer_ms: float = 140.0
+
+
+class PartyJoinReq(BaseModel):
+    host_ip: str
+    port: int = 8766
+    fine_offset_ms: float = 0.0
+
+
+class PartyOffsetReq(BaseModel):
+    fine_offset_ms: float = 0.0
+
+
+@app.get("/party/status")
+def party_status():
+    return _party_mgr.status()
+
+
+@app.post("/party/host/start")
+def party_host_start(req: PartyHostReq):
+    try:
+        return _party_mgr.start_host(req.sync_buffer_ms)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/party/host/stop")
+def party_host_stop():
+    _party_mgr.stop_all()
+    return _party_mgr.status()
+
+
+@app.post("/party/client/join")
+def party_client_join(req: PartyJoinReq):
+    try:
+        return _party_mgr.join_client(req.host_ip, req.port, req.fine_offset_ms)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Cannot connect to Party Host: {exc}")
+
+
+@app.post("/party/client/leave")
+def party_client_leave():
+    _party_mgr.stop_all()
+    return _party_mgr.status()
+
+
+@app.post("/party/offset")
+def party_set_offset(req: PartyOffsetReq):
+    _party_mgr.fine_offset_ms = float(np.clip(req.fine_offset_ms, -250.0, 250.0))
+    return _party_mgr.status()
 
 
 if __name__ == "__main__":

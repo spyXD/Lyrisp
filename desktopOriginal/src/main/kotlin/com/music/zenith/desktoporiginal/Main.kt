@@ -205,6 +205,27 @@ fun main() {
             true
         }
 
+        val isMacOs = remember { System.getProperty("os.name").orEmpty().lowercase().contains("mac") }
+
+        fun applyMacFullscreen(entering: Boolean) {
+            if (!isMacOs) return
+            val win = awtWindowRef.get() ?: return
+            runCatching {
+                win.shape = null
+                val gd = win.graphicsConfiguration?.device
+                    ?: java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice
+                if (entering) {
+                    if (gd.fullScreenWindow !== win) {
+                        gd.fullScreenWindow = win
+                    }
+                } else {
+                    if (gd.fullScreenWindow === win) {
+                        gd.fullScreenWindow = null
+                    }
+                }
+            }
+        }
+
         fun toggleFullscreen() {
             val now = System.currentTimeMillis()
             val prev = lastF11ToggleMs.get()
@@ -213,12 +234,14 @@ fun main() {
             // Clear shaped RoundRectangle2D BEFORE toggling placement: Java AWT refuses exclusive fullscreen when shape != null.
             runCatching { awtWindowRef.get()?.shape = null }
             if (windowState.placement == WindowPlacement.Fullscreen) {
+                applyMacFullscreen(false)
                 windowState.placement = preFullscreenPlacement
             } else {
                 if (windowState.placement != WindowPlacement.Fullscreen) {
                     preFullscreenPlacement = windowState.placement
                 }
                 windowState.placement = WindowPlacement.Fullscreen
+                applyMacFullscreen(true)
             }
         }
 
@@ -317,7 +340,8 @@ fun main() {
                 runCatching { window.minimumSize = Dimension(640, 500) }
                 val kfm = KeyboardFocusManager.getCurrentKeyboardFocusManager()
                 val f11Dispatcher = KeyEventDispatcher { ev ->
-                    if (window.isActive && ev.id == java.awt.event.KeyEvent.KEY_PRESSED && ev.keyCode == java.awt.event.KeyEvent.VK_F11) {
+                    val isMacFsShortcut = isMacOs && ev.keyCode == java.awt.event.KeyEvent.VK_F && ev.isMetaDown && ev.isControlDown
+                    if (window.isActive && ev.id == java.awt.event.KeyEvent.KEY_PRESSED && (ev.keyCode == java.awt.event.KeyEvent.VK_F11 || isMacFsShortcut)) {
                         javax.swing.SwingUtilities.invokeLater { toggleFullscreen() }
                         true
                     } else {
@@ -332,6 +356,10 @@ fun main() {
             }
             DisposableEffect(window, isFloating) {
                 fun updateWindowShape() {
+                    if (isMacOs) {
+                        runCatching { window.shape = null }
+                        return
+                    }
                     runCatching {
                         window.shape = if (isFloating && window.width > 0 && window.height > 0) {
                             java.awt.geom.RoundRectangle2D.Double(
@@ -381,6 +409,7 @@ fun main() {
                             windowState = windowState,
                             onExitFullscreen = {
                                 if (windowState.placement == WindowPlacement.Fullscreen) {
+                                    applyMacFullscreen(false)
                                     runCatching { window.shape = null }
                                     windowState.placement = preFullscreenPlacement
                                 }
@@ -1972,7 +2001,7 @@ private fun ZenithOriginalApp(
             if (ev.type != KeyEventType.KeyDown) return@onRegisterKeyHandler false
             val anyDialogOpen = session.showLyricsProviderDialog || session.showPronProviderDialog ||
                 session.showTransProviderDialog || session.playlistDialogSong != null ||
-                session.songInfoTarget != null || session.showPipelineDialog ||
+                session.songInfoTarget != null || session.showPipelineDialog || session.showPartyDialog ||
                 session.showSettingsDialog || session.showAllMoodsDialog || session.showLoginDialog
             when (ev.key) {
                 Key.Escape -> {
@@ -1986,6 +2015,7 @@ private fun ZenithOriginalApp(
                         session.showAllMoodsDialog -> { session.showAllMoodsDialog = false; true }
                         session.showSettingsDialog -> { session.showSettingsDialog = false; true }
                         session.showPipelineDialog -> { session.showPipelineDialog = false; true }
+                        session.showPartyDialog -> { session.showPartyDialog = false; true }
                         session.showLoginDialog -> { session.showLoginDialog = false; true }
                         session.activeOverlay != ActiveOverlay.NONE -> { session.closeOverlays(); true }
                         session.karaokeMode -> { session.karaokeMode = false; true }
@@ -2538,6 +2568,13 @@ private fun ZenithOriginalApp(
                 session = session,
                 hazeState = activeHaze,
                 onDismiss = { session.showPipelineDialog = false },
+            )
+        }
+
+        if (session.showPartyDialog) {
+            PartySyncDialog(
+                session = session,
+                onDismiss = { session.showPartyDialog = false },
             )
         }
 

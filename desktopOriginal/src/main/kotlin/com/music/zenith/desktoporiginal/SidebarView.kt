@@ -139,6 +139,18 @@ fun SidebarView(
                 session.showPipelineDialog = true
             }
             SidebarNavItem(
+                when (session.partyMode) {
+                    "host" -> uiText("โหมดปาร์ตี้ (Host · ${session.partyClientsCount})", "Party Sync (Host · ${session.partyClientsCount})")
+                    "client" -> uiText("โหมดปาร์ตี้ (รับเสียง ✓)", "Party Sync (Synced ✓)")
+                    else -> uiText("โหมดปาร์ตี้ (LAN)", "Party Sync (LAN)")
+                },
+                Icons.Rounded.Podcasts,
+                session.partyMode != "off",
+            ) {
+                session.closeOverlays()
+                session.showPartyDialog = true
+            }
+            SidebarNavItem(
                 if (session.spotifySignedIn) {
                     uiText("Spotify (เชื่อมต่อแล้ว ✓)", "Spotify (Connected ✓)")
                 } else {
