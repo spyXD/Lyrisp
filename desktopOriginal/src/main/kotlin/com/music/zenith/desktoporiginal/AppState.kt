@@ -304,6 +304,8 @@ data class PreparePayload(
     val video_id: String,
     val title: String,
     val artist: String,
+    val album_art: String = "",
+    val album_name: String = "",
 )
 
 @Serializable
@@ -1434,14 +1436,17 @@ fun ensureEngineStartedAsync() {
     }.apply { isDaemon = true; name = "ZenithEngineStarter" }.start()
 }
 
+private val engineShutdownRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+
 fun shutdownEngineSync() {
+    if (!engineShutdownRequested.compareAndSet(false, true)) return
     runCatching {
         val conn = URI("$ENGINE_URL/shutdown").toURL().openConnection() as HttpURLConnection
         val tok = LocalEngineAuth.readToken()
         if (tok.isNotBlank()) conn.setRequestProperty("X-Zennith-Token", tok)
         conn.requestMethod = "POST"
         conn.connectTimeout = 600
-        conn.readTimeout = 600
+        conn.readTimeout = 800
         conn.doOutput = true
         conn.outputStream.use { it.write(ByteArray(0)) }
         conn.responseCode
@@ -1449,7 +1454,10 @@ fun shutdownEngineSync() {
     }
     runCatching {
         engineProcessRef.getAndSet(null)?.let { proc ->
-            if (proc.isAlive) proc.destroyForcibly()
+            if (proc.isAlive) {
+                proc.waitFor(700L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                if (proc.isAlive) proc.destroyForcibly()
+            }
         }
     }
 }

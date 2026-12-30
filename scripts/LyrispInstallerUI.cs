@@ -114,12 +114,27 @@ namespace ZennithInstaller
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs", "Lyrisp");
 
+        // Patch Update / Existing Install Detection State
+        private bool _existingInstallDetected = false;
+        private string _existingInstallDir = "";
+        private string _existingVersion = "";
+        private string _existingEdition = "";
+        private bool _existingHasModels = false;
+        private bool _existingHasCache = false;
+        private bool _existingHasCookies = false;
+        private bool _existingHasPython = false;
+        private bool _isPatchUpdate = false;
+        private bool _componentsVisited = false;
+        private int _preservedFileCount = 0;
+        private int _stoppedProcCount = 0;
+
         // Dynamic controls
         private ProgressBar _progressBar;
         private TextBlock _progressText;
         private TextBlock _progressSubText;
         private TextBox _detailLogBox;
         private TextBox _dirBox;
+        private Border _locationStatusBanner;
         private Process _activeChildProc;
         private volatile bool _cancelRequested = false;
 
@@ -129,9 +144,11 @@ namespace ZennithInstaller
             _installDeluxe = (_edition == "deluxe");
             _payloadZip = payloadZip ?? "";
 
+            TryDetectInstallFromRegistryAndDefault();
+
             Title = "Lyrisp Setup";
             Width = 760;
-            Height = 510;
+            Height = 528;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -315,6 +332,9 @@ namespace ZennithInstaller
             navRight.Children.Add(_btnBack);
 
             StylePrimaryButton(_btnNext, 132, 36);
+            _btnNext.MinWidth = 132;
+            _btnNext.Width = double.NaN;
+            _btnNext.Padding = new Thickness(18, 0, 18, 0);
             _btnNext.Click += OnNextClicked;
             navRight.Children.Add(_btnNext);
             footer.Children.Add(navRight);
@@ -329,7 +349,9 @@ namespace ZennithInstaller
 
         private void RenderStep()
         {
-            _lblBadge.Text = "Windows Setup · v0.1";
+            _lblBadge.Text = _existingInstallDetected
+                ? "Windows Setup · Patch Update"
+                : "Windows Setup · v0.1";
             _btnCancel.Content = T("ยกเลิก", "Cancel");
             _btnBack.Content = T("ย้อนกลับ", "Back");
 
@@ -350,10 +372,17 @@ namespace ZennithInstaller
             switch (_step)
             {
                 case 0:
-                    _lblTitle.Text = T("ยินดีต้อนรับสู่ Lyrisp", "Welcome to Lyrisp");
-                    _lblSubtitle.Text = T("เลือกภาษาที่ต้องการใช้งานและเริ่มต้นการติดตั้งด้วย Liquid Glass Setup",
-                                          "Choose your preferred language and begin the Liquid Glass installation.");
-                    _btnNext.Content = T("ถัดไป", "Next");
+                    _lblTitle.Text = _existingInstallDetected
+                        ? T("ตรวจพบ Lyrisp ในเครื่อง — พร้อมอัปเดต", "Existing Lyrisp Found — Ready to Update")
+                        : T("ยินดีต้อนรับสู่ Lyrisp", "Welcome to Lyrisp");
+                    _lblSubtitle.Text = _existingInstallDetected
+                        ? T("ไม่ต้องถอนการติดตั้งก่อน กดอัปเดตทับ (Patch Update) ได้ในคลิกเดียว โดยเก็บข้อมูลผู้ใช้และโมเดล AI ไว้ครบ",
+                            "No need to uninstall first. Apply a one-click Patch Update while keeping your user data and AI models.")
+                        : T("เลือกภาษาที่ต้องการใช้งานและเริ่มต้นการติดตั้งด้วย Liquid Glass Setup",
+                            "Choose your preferred language and begin the Liquid Glass installation.");
+                    _btnNext.Content = _existingInstallDetected
+                        ? T("ตั้งค่าเอง", "Customize")
+                        : T("ถัดไป", "Next");
                     _pageHost.Content = BuildStepWelcome();
                     break;
                 case 1:
@@ -365,6 +394,7 @@ namespace ZennithInstaller
                     _pageHost.Content = BuildStepLicense();
                     break;
                 case 2:
+                    _componentsVisited = true;
                     _lblTitle.Text = T("เลือกส่วนประกอบ", "Choose Components");
                     _lblSubtitle.Text = T("เลือกรายการที่ต้องการติดตั้งบนเครื่องของคุณ",
                                           "Select the components you want to install on your PC.");
@@ -372,24 +402,42 @@ namespace ZennithInstaller
                     _pageHost.Content = BuildStepComponents();
                     break;
                 case 3:
-                    _lblTitle.Text = T("เลือกโฟลเดอร์ติดตั้ง", "Install Location");
-                    _lblSubtitle.Text = T("ติดตั้งในบัญชีผู้ใช้ปัจจุบันโดยไม่ต้องขอสิทธิ์แอดมิน",
-                                          "Installs cleanly for your user account without requiring UAC elevation.");
-                    _btnNext.Content = T("ติดตั้งเลย", "Install");
+                    RefreshExistingInstallDetection(_installDir, false);
+                    _lblTitle.Text = _existingInstallDetected
+                        ? T("ยืนยันโฟลเดอร์อัปเดต (Patch Update)", "Confirm Update Location")
+                        : T("เลือกโฟลเดอร์ติดตั้ง", "Install Location");
+                    _lblSubtitle.Text = _existingInstallDetected
+                        ? T("พบ Lyrisp เดิมในโฟลเดอร์นี้ — จะปิดโปรเซสและอัปเดตทับโดยเก็บโมเดล AI และแคชไว้ครบ",
+                            "Existing Lyrisp detected — running processes will stop and AI models/caches will be preserved.")
+                        : T("ติดตั้งในบัญชีผู้ใช้ปัจจุบันโดยไม่ต้องขอสิทธิ์แอดมิน",
+                            "Installs cleanly for your user account without requiring UAC elevation.");
+                    _btnNext.Content = _existingInstallDetected
+                        ? T("อัปเดต / ติดตั้งทับ (Patch Update)", "Patch Update (Overwrite)")
+                        : T("ติดตั้งเลย", "Install");
                     _pageHost.Content = BuildStepLocation();
                     break;
                 case 4:
-                    _lblTitle.Text = T("กำลังติดตั้ง Lyrisp...", "Installing Lyrisp...");
-                    _lblSubtitle.Text = T("กรุณารอสักครู่ ระบบกำลังเตรียมไฟล์และสร้างทางลัดให้คุณ",
-                                          "Please wait while files are extracted and shortcuts are created.");
+                    _lblTitle.Text = _isPatchUpdate
+                        ? T("กำลังอัปเดต Lyrisp (Patch Update)...", "Updating Lyrisp (Patch Update)...")
+                        : T("กำลังติดตั้ง Lyrisp...", "Installing Lyrisp...");
+                    _lblSubtitle.Text = _isPatchUpdate
+                        ? T("กำลังปิดโปรเซสที่ค้างและอัปเดตไฟล์ โดยเก็บรักษาโมเดล AI, แคช และคุกกี้ไว้ครบถ้วน",
+                            "Stopping active processes and updating files while preserving AI models, caches, and cookies.")
+                        : T("กรุณารอสักครู่ ระบบกำลังเตรียมไฟล์และสร้างทางลัดให้คุณ",
+                            "Please wait while files are extracted and shortcuts are created.");
                     _btnNext.Visibility = Visibility.Collapsed;
                     _pageHost.Content = BuildStepInstalling();
                     StartInstallAsync();
                     break;
                 case 5:
-                    _lblTitle.Text = T("ติดตั้งเสร็จสมบูรณ์!", "Installation Complete!");
-                    _lblSubtitle.Text = T("Lyrisp พร้อมใช้งานแล้วบนเครื่องของคุณ",
-                                          "Lyrisp has been installed and is ready to launch.");
+                    _lblTitle.Text = _isPatchUpdate
+                        ? T("อัปเดตเสร็จสมบูรณ์!", "Patch Update Complete!")
+                        : T("ติดตั้งเสร็จสมบูรณ์!", "Installation Complete!");
+                    _lblSubtitle.Text = _isPatchUpdate
+                        ? T("Lyrisp ได้รับการอัปเดตแล้ว โดยเก็บรักษาโมเดล AI และข้อมูลผู้ใช้เดิมไว้ครบถ้วน",
+                            "Lyrisp has been updated while preserving your existing AI models and user data.")
+                        : T("Lyrisp พร้อมใช้งานแล้วบนเครื่องของคุณ",
+                            "Lyrisp has been installed and is ready to launch.");
                     _btnNext.Visibility = Visibility.Visible;
                     _btnNext.Content = T("เสร็จสิ้น", "Finish");
                     _pageHost.Content = BuildStepFinish();
@@ -403,10 +451,10 @@ namespace ZennithInstaller
             stack.Children.Add(new TextBlock
             {
                 Text = T("เลือกภาษาของตัวติดตั้งและตัวแอป (Language):", "Select Installer & App Language:"),
-                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)), FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 12)
+                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)), FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 10)
             });
 
-            var langRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 18) };
+            var langRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
             var btnTh = MakeChoicePill("ไทย (Thai)", _isThai);
             var btnEn = MakeChoicePill("English", !_isThai);
             btnTh.Click += (s, e) => { _isThai = true; RenderStep(); };
@@ -415,6 +463,66 @@ namespace ZennithInstaller
             langRow.Children.Add(btnTh);
             langRow.Children.Add(btnEn);
             stack.Children.Add(langRow);
+
+            if (_existingInstallDetected)
+            {
+                var patchBanner = new Border
+                {
+                    CornerRadius = new CornerRadius(12),
+                    Background = new SolidColorBrush(Color.FromArgb(42, 14, 165, 233)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(145, 14, 165, 233)),
+                    BorderThickness = new Thickness(1.2),
+                    Padding = new Thickness(14, 12, 14, 12),
+                    Margin = new Thickness(0, 0, 0, 10)
+                };
+                var pStack = new StackPanel();
+                string edLabel = string.IsNullOrEmpty(_existingEdition) ? "" : (" · " + (_existingEdition == "deluxe" ? "Deluxe" : "Standard"));
+                string verLabel = string.IsNullOrEmpty(_existingVersion) ? "" : (" v" + _existingVersion);
+                pStack.Children.Add(new TextBlock
+                {
+                    Text = T("พบการติดตั้ง Lyrisp เดิมอยู่แล้ว", "Existing Lyrisp Installation Found") + verLabel + edLabel,
+                    Foreground = new SolidColorBrush(Color.FromRgb(3, 105, 161)),
+                    FontSize = 13.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(0, 0, 0, 3)
+                });
+                pStack.Children.Add(new TextBlock
+                {
+                    Text = _existingInstallDir,
+                    Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+                    FontSize = 11.5,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Margin = new Thickness(0, 0, 0, 5)
+                });
+                pStack.Children.Add(new TextBlock
+                {
+                    Text = T(
+                        "ระบบจะปิด Lyrisp / engine.py ที่ค้างอยู่อัตโนมัติ และเก็บรักษา " + BuildPreservedSummaryText() + " ไว้ครบถ้วน",
+                        "Will auto-stop running Lyrisp / engine.py and preserve " + BuildPreservedSummaryText() + "."),
+                    Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 10)
+                });
+                var patchBtn = new Button
+                {
+                    Content = T("อัปเดต / ติดตั้งทับ (Patch Update)", "Patch Update (Overwrite)")
+                };
+                StylePrimaryButton(patchBtn, double.NaN, 36);
+                patchBtn.MinWidth = 230;
+                patchBtn.Padding = new Thickness(18, 0, 18, 0);
+                patchBtn.HorizontalAlignment = HorizontalAlignment.Left;
+                patchBtn.Click += (s, e) =>
+                {
+                    _isPatchUpdate = true;
+                    _step = 4;
+                    RenderStep();
+                };
+                pStack.Children.Add(patchBtn);
+                patchBanner.Child = pStack;
+                stack.Children.Add(patchBanner);
+                return stack;
+            }
 
             var infoCard = new Border
             {
@@ -582,7 +690,12 @@ namespace ZennithInstaller
                 BorderBrush = new SolidColorBrush(Color.FromArgb(120, 148, 163, 184)),
                 FontSize = 13
             };
-            _dirBox.TextChanged += (s, e) => _installDir = _dirBox.Text.Trim();
+            _dirBox.TextChanged += (s, e) =>
+            {
+                _installDir = _dirBox.Text.Trim();
+                RefreshExistingInstallDetection(_installDir, false);
+                UpdateLocationPatchBanner();
+            };
             Grid.SetColumn(_dirBox, 0);
             row.Children.Add(_dirBox);
 
@@ -594,7 +707,16 @@ namespace ZennithInstaller
                 {
                     if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                     {
-                        _installDir = System.IO.Path.Combine(dlg.SelectedPath, "Lyrisp");
+                        string picked = dlg.SelectedPath.TrimEnd('\\', '/');
+                        if (IsExistingLyrispInstall(picked) ||
+                            string.Equals(System.IO.Path.GetFileName(picked), "Lyrisp", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _installDir = picked;
+                        }
+                        else
+                        {
+                            _installDir = System.IO.Path.Combine(picked, "Lyrisp");
+                        }
                         _dirBox.Text = _installDir;
                     }
                 }
@@ -602,7 +724,60 @@ namespace ZennithInstaller
             Grid.SetColumn(browseBtn, 1);
             row.Children.Add(browseBtn);
             stack.Children.Add(row);
+
+            _locationStatusBanner = new Border
+            {
+                CornerRadius = new CornerRadius(11),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(12, 10, 12, 10),
+                Margin = new Thickness(0, 14, 0, 0)
+            };
+            stack.Children.Add(_locationStatusBanner);
+            UpdateLocationPatchBanner();
             return stack;
+        }
+
+        private void UpdateLocationPatchBanner()
+        {
+            if (_locationStatusBanner == null) return;
+            if (_existingInstallDetected)
+            {
+                _locationStatusBanner.Visibility = Visibility.Visible;
+                _locationStatusBanner.Background = new SolidColorBrush(Color.FromArgb(40, 14, 165, 233));
+                _locationStatusBanner.BorderBrush = new SolidColorBrush(Color.FromArgb(135, 14, 165, 233));
+                string edLabel = string.IsNullOrEmpty(_existingEdition) ? "" : (" (" + (_existingEdition == "deluxe" ? "Deluxe" : "Standard") + ")");
+                var sp = new StackPanel();
+                sp.Children.Add(new TextBlock
+                {
+                    Text = T("โหมดอัปเดตทับ (Patch Update) — พบ Lyrisp เดิมในโฟลเดอร์นี้", "Patch Update Mode — Existing Lyrisp Detected") + edLabel,
+                    Foreground = new SolidColorBrush(Color.FromRgb(3, 105, 161)),
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(0, 0, 0, 3)
+                });
+                sp.Children.Add(new TextBlock
+                {
+                    Text = T(
+                        "ระบบจะปิด Lyrisp / engine.py ที่กำลังรันอยู่อัตโนมัติ และเก็บรักษา " + BuildPreservedSummaryText() + " ไว้ไม่ถูกลบหรือเขียนทับ",
+                        "Running Lyrisp / engine.py processes will be stopped automatically, and " + BuildPreservedSummaryText() + " will be preserved."),
+                    Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap
+                });
+                _locationStatusBanner.Child = sp;
+                if (_step == 3)
+                {
+                    _btnNext.Content = T("อัปเดต / ติดตั้งทับ (Patch Update)", "Patch Update (Overwrite)");
+                }
+            }
+            else
+            {
+                _locationStatusBanner.Visibility = Visibility.Collapsed;
+                if (_step == 3)
+                {
+                    _btnNext.Content = T("ติดตั้งเลย", "Install");
+                }
+            }
         }
 
         private UIElement BuildStepInstalling()
@@ -678,10 +853,40 @@ namespace ZennithInstaller
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             stack.Children.Add(new TextBlock
             {
-                Text = T("ติดตั้งลงที่: ", "Installed to: ") + _installDir,
+                Text = (_isPatchUpdate ? T("อัปเดตลงที่: ", "Updated at: ") : T("ติดตั้งลงที่: ", "Installed to: ")) + _installDir,
                 Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
-                FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14)
+                FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10)
             });
+            if (_isPatchUpdate)
+            {
+                string preservedNote = _preservedFileCount > 0
+                    ? T(
+                        "เก็บรักษาไฟล์ข้อมูลผู้ใช้/โมเดล AI/แคช/คุกกี้เดิมไว้ " + _preservedFileCount + " ไฟล์",
+                        "Preserved " + _preservedFileCount + " existing user data, AI model, cache & cookie files")
+                    : T(
+                        "โมเดล AI, แคช และคุกกี้เดิมทั้งหมดไม่ถูกลบหรือเขียนทับ",
+                        "Existing AI models, caches, and cookies were kept intact.");
+                if (_stoppedProcCount > 0)
+                {
+                    preservedNote += T(" · ปิดโปรเซสเดิม " + _stoppedProcCount + " รายการ", " · Stopped " + _stoppedProcCount + " running process(es)");
+                }
+                stack.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(10),
+                    Background = new SolidColorBrush(Color.FromArgb(36, 16, 185, 129)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(110, 16, 185, 129)),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(12, 8, 12, 8),
+                    Margin = new Thickness(0, 0, 0, 14),
+                    Child = new TextBlock
+                    {
+                        Text = preservedNote,
+                        Foreground = new SolidColorBrush(Color.FromRgb(6, 95, 70)),
+                        FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                });
+            }
             var launchChk = new CheckBox
             {
                 IsChecked = _launchAfter, Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)), FontSize = 14,
@@ -705,6 +910,21 @@ namespace ZennithInstaller
                 Close();
                 return;
             }
+            if (_step == 3)
+            {
+                if (string.IsNullOrWhiteSpace(_installDir))
+                {
+                    MessageBox.Show(
+                        T("กรุณาระบุโฟลเดอร์ปลายทางสำหรับติดตั้ง", "Please specify a valid destination folder."),
+                        "Lyrisp Setup", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                RefreshExistingInstallDetection(_installDir, false);
+                if (_existingInstallDetected)
+                {
+                    _isPatchUpdate = true;
+                }
+            }
             _step++;
             RenderStep();
         }
@@ -713,16 +933,47 @@ namespace ZennithInstaller
         {
             try
             {
+                _preservedFileCount = 0;
+                _stoppedProcCount = 0;
+                bool patchMode = _isPatchUpdate || IsExistingLyrispInstall(_installDir);
+                _isPatchUpdate = patchMode;
+
                 await Task.Run(() =>
                 {
                     Directory.CreateDirectory(_installDir);
+
+                    // Stop any running Lyrisp.exe, Java runtime, or orphaned engine.py / python processes locking the install folder
+                    Dispatcher.Invoke(() =>
+                    {
+                        _progressBar.Value = 3;
+                        _progressText.Text = T("กำลังตรวจสอบและปิดโปรเซส Lyrisp / engine.py ที่ทำงานอยู่...", "Checking & stopping running Lyrisp / engine.py processes...");
+                        _progressSubText.Text = "";
+                    });
+                    _stoppedProcCount = StopLockingProcesses(_installDir);
+
+                    if (_cancelRequested) return;
+
                     double extractStart = 8.0;
                     double extractSpan = 88.0; // Extract cleanly 8% -> 96%, then DJ Smart Mix gets its own 0% -> 100% phase
+                    string baseDir = System.IO.Path.GetFullPath(_installDir).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
+                    int preserved = 0;
+                    if (patchMode)
+                    {
+                        AppendInstallLog(T("โหมดอัปเดตทับ (Patch Update): เก็บรักษา models, cache, cookies และข้อมูลผู้ใช้เดิม",
+                                           "Patch Update mode: preserving existing models, cache, cookies, and user data."));
+                    }
+
                     if (!string.IsNullOrEmpty(_payloadZip) && File.Exists(_payloadZip))
                     {
-                        Dispatcher.Invoke(() => { _progressBar.Value = extractStart; _progressText.Text = T("กำลังแตกไฟล์ Lyrisp...", "Extracting Lyrisp files..."); _progressSubText.Text = ""; });
+                        Dispatcher.Invoke(() =>
+                        {
+                            _progressBar.Value = extractStart;
+                            _progressText.Text = patchMode
+                                ? T("กำลังอัปเดตไฟล์ Lyrisp...", "Updating Lyrisp files...")
+                                : T("กำลังแตกไฟล์ Lyrisp...", "Extracting Lyrisp files...");
+                            _progressSubText.Text = "";
+                        });
                         AppendInstallLog(T("เริ่มแตกไฟล์ Lyrisp...", "Extracting Lyrisp archive..."));
-                        string baseDir = System.IO.Path.GetFullPath(_installDir).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
                         using (var archive = ZipFile.OpenRead(_payloadZip))
                         {
                             int total = Math.Max(1, archive.Entries.Count);
@@ -736,10 +987,18 @@ namespace ZennithInstaller
                                 {
                                     Directory.CreateDirectory(destPath);
                                 }
+                                else if (patchMode && ShouldPreserveOnPatch(entry.FullName, destPath))
+                                {
+                                    preserved++;
+                                    if (preserved <= 12)
+                                    {
+                                        AppendInstallLog(T("เก็บรักษาไฟล์เดิม: ", "Preserved: ") + entry.FullName);
+                                    }
+                                }
                                 else
                                 {
                                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destPath));
-                                    entry.ExtractToFile(destPath, true);
+                                    ExtractEntryWithRetry(entry, destPath);
                                 }
                                 done++;
                                 if (done % 25 == 0 || done == total)
@@ -750,7 +1009,7 @@ namespace ZennithInstaller
                                     Dispatcher.Invoke(() =>
                                     {
                                         _progressBar.Value = pct;
-                                        _progressSubText.Text = T("แตกไฟล์ ", "Extracted ") + doneCopy + " / " + total;
+                                        _progressSubText.Text = (patchMode ? T("อัปเดตไฟล์ ", "Updated ") : T("แตกไฟล์ ", "Extracted ")) + doneCopy + " / " + total;
                                     });
                                     AppendInstallLog(T("แตกไฟล์: ", "Extract: ") + entryName);
                                 }
@@ -759,16 +1018,35 @@ namespace ZennithInstaller
                     }
                     else if (!string.IsNullOrEmpty(_payloadZip) && Directory.Exists(_payloadZip))
                     {
-                        Dispatcher.Invoke(() => { _progressBar.Value = extractStart; _progressText.Text = T("กำลังคัดลอกไฟล์ Lyrisp...", "Copying Lyrisp files..."); _progressSubText.Text = ""; });
+                        Dispatcher.Invoke(() =>
+                        {
+                            _progressBar.Value = extractStart;
+                            _progressText.Text = patchMode
+                                ? T("กำลังอัปเดตไฟล์ Lyrisp...", "Updating Lyrisp files...")
+                                : T("กำลังคัดลอกไฟล์ Lyrisp...", "Copying Lyrisp files...");
+                            _progressSubText.Text = "";
+                        });
                         string[] files = Directory.GetFiles(_payloadZip, "*", SearchOption.AllDirectories);
                         int total = Math.Max(1, files.Length);
                         for (int i = 0; i < files.Length; i++)
                         {
                             if (_cancelRequested) return;
                             string rel = files[i].Substring(_payloadZip.Length).TrimStart('\\', '/');
-                            string destPath = System.IO.Path.Combine(_installDir, rel);
-                            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destPath));
-                            File.Copy(files[i], destPath, true);
+                            string destPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(_installDir, rel));
+                            if (!destPath.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase)) continue;
+                            if (patchMode && ShouldPreserveOnPatch(rel, destPath))
+                            {
+                                preserved++;
+                                if (preserved <= 12)
+                                {
+                                    AppendInstallLog(T("เก็บรักษาไฟล์เดิม: ", "Preserved: ") + rel);
+                                }
+                            }
+                            else
+                            {
+                                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destPath));
+                                CopyFileWithRetry(files[i], destPath);
+                            }
                             if (i % 25 == 0 || i == files.Length - 1)
                             {
                                 double pct = extractStart + ((i + 1) * extractSpan / total);
@@ -776,10 +1054,17 @@ namespace ZennithInstaller
                                 Dispatcher.Invoke(() =>
                                 {
                                     _progressBar.Value = pct;
-                                    _progressSubText.Text = T("คัดลอกไฟล์ ", "Copied ") + iCopy + " / " + total;
+                                    _progressSubText.Text = (patchMode ? T("อัปเดตไฟล์ ", "Updated ") : T("คัดลอกไฟล์ ", "Copied ")) + iCopy + " / " + total;
                                 });
                             }
                         }
+                    }
+
+                    _preservedFileCount = preserved;
+                    if (patchMode && preserved > 0)
+                    {
+                        AppendInstallLog(T("เก็บรักษาไฟล์ข้อมูลผู้ใช้/โมเดล AI ทั้งหมด " + preserved + " ไฟล์",
+                                           "Total preserved user data / AI model files: " + preserved));
                     }
 
                     string engineDir = System.IO.Path.Combine(_installDir, "pc-audio-engine");
@@ -794,12 +1079,20 @@ namespace ZennithInstaller
                     if (_cancelRequested) return;
 
                     Dispatcher.Invoke(() => { _progressBar.Value = 97; _progressText.Text = T("กำลังบันทึกการตั้งค่าและสร้างทางลัด...", "Saving preferences & shortcuts..."); _progressSubText.Text = ""; });
-                    File.WriteAllText(System.IO.Path.Combine(engineDir, "edition.json"),
-                        "{\"edition\":\"" + ((_installDeluxe && deluxeInstalledOk) ? "deluxe" : "standard") + "\"}", new UTF8Encoding(false));
+                    string editionPath = System.IO.Path.Combine(engineDir, "edition.json");
+                    bool keepExistingDeluxe = patchMode && string.Equals(_existingEdition, "deluxe", StringComparison.OrdinalIgnoreCase) && (!_componentsVisited || _installDeluxe);
+                    string finalEdition = ((_installDeluxe && deluxeInstalledOk) || keepExistingDeluxe) ? "deluxe" : "standard";
+                    File.WriteAllText(editionPath, "{\"edition\":\"" + finalEdition + "\"}", new UTF8Encoding(false));
+
                     File.WriteAllText(System.IO.Path.Combine(engineDir, "app_lang.json"),
                         "{\"lang\":\"" + (_isThai ? "th" : "en") + "\"}", new UTF8Encoding(false));
-                    File.WriteAllText(System.IO.Path.Combine(engineDir, "llm_consent.json"),
-                        "{\"install_llm\":" + (_installLlm ? "true" : "false") + ",\"model\":\"gemma4:e2b\"}", new UTF8Encoding(false));
+
+                    string llmConsentPath = System.IO.Path.Combine(engineDir, "llm_consent.json");
+                    if (!(patchMode && !_componentsVisited && File.Exists(llmConsentPath)))
+                    {
+                        File.WriteAllText(llmConsentPath,
+                            "{\"install_llm\":" + (_installLlm ? "true" : "false") + ",\"model\":\"gemma4:e2b\"}", new UTF8Encoding(false));
+                    }
 
                     if (_createShortcut)
                     {
@@ -815,9 +1108,10 @@ namespace ZennithInstaller
                     try
                     {
                         string selfExe = Process.GetCurrentProcess().MainModule.FileName;
-                        if (!string.IsNullOrEmpty(selfExe) && File.Exists(selfExe))
+                        if (!string.IsNullOrEmpty(selfExe) && File.Exists(selfExe) &&
+                            !string.Equals(System.IO.Path.GetFullPath(selfExe), System.IO.Path.GetFullPath(uninstallExe), StringComparison.OrdinalIgnoreCase))
                         {
-                            File.Copy(selfExe, uninstallExe, true);
+                            CopyFileWithRetry(selfExe, uninstallExe);
                         }
                     }
                     catch { }
@@ -1492,6 +1786,401 @@ namespace ZennithInstaller
             string flat = System.IO.Path.Combine(baseDir, "Lyrisp.exe");
             if (File.Exists(flat)) return flat;
             return nested;
+        }
+
+        internal static bool IsExistingLyrispInstall(string dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return false;
+            try
+            {
+                string full = System.IO.Path.GetFullPath(dir).TrimEnd('\\', '/');
+                if (!Directory.Exists(full)) return false;
+                return File.Exists(System.IO.Path.Combine(full, "Lyrisp", "Lyrisp.exe")) ||
+                       File.Exists(System.IO.Path.Combine(full, "Lyrisp.exe")) ||
+                       File.Exists(System.IO.Path.Combine(full, "pc-audio-engine", "engine.py"));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void TryDetectInstallFromRegistryAndDefault()
+        {
+            string regInstallDir = "";
+            string regVersion = "";
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Lyrisp"))
+                {
+                    if (key != null)
+                    {
+                        regInstallDir = (key.GetValue("InstallLocation") as string) ?? "";
+                        regVersion = (key.GetValue("DisplayVersion") as string) ?? "";
+                    }
+                }
+            }
+            catch { }
+
+            if (!string.IsNullOrWhiteSpace(regInstallDir) && IsExistingLyrispInstall(regInstallDir))
+            {
+                _installDir = System.IO.Path.GetFullPath(regInstallDir).TrimEnd('\\', '/');
+                _existingVersion = regVersion.Trim();
+            }
+            else if (!IsExistingLyrispInstall(_installDir))
+            {
+                string altDir = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Lyrisp");
+                if (IsExistingLyrispInstall(altDir))
+                {
+                    _installDir = altDir;
+                }
+            }
+
+            RefreshExistingInstallDetection(_installDir, true);
+        }
+
+        private void RefreshExistingInstallDetection(string dir, bool applySavedPrefs)
+        {
+            _existingInstallDetected = false;
+            _existingInstallDir = "";
+            _existingEdition = "";
+            _existingHasModels = false;
+            _existingHasCache = false;
+            _existingHasCookies = false;
+            _existingHasPython = false;
+
+            if (!IsExistingLyrispInstall(dir)) return;
+
+            string norm;
+            try { norm = System.IO.Path.GetFullPath(dir).TrimEnd('\\', '/'); }
+            catch { return; }
+
+            _existingInstallDetected = true;
+            _existingInstallDir = norm;
+
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Lyrisp"))
+                {
+                    if (key != null)
+                    {
+                        string regLoc = (key.GetValue("InstallLocation") as string) ?? "";
+                        if (!string.IsNullOrWhiteSpace(regLoc))
+                        {
+                            string regNorm = System.IO.Path.GetFullPath(regLoc).TrimEnd('\\', '/');
+                            if (string.Equals(regNorm, norm, StringComparison.OrdinalIgnoreCase))
+                            {
+                                _existingVersion = ((key.GetValue("DisplayVersion") as string) ?? "").Trim();
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            string engineDir = System.IO.Path.Combine(norm, "pc-audio-engine");
+            string editionPath = System.IO.Path.Combine(engineDir, "edition.json");
+            try
+            {
+                if (File.Exists(editionPath))
+                {
+                    string txt = File.ReadAllText(editionPath, Encoding.UTF8);
+                    if (txt.IndexOf("deluxe", StringComparison.OrdinalIgnoreCase) >= 0)
+                        _existingEdition = "deluxe";
+                    else if (txt.IndexOf("standard", StringComparison.OrdinalIgnoreCase) >= 0)
+                        _existingEdition = "standard";
+                }
+            }
+            catch { }
+
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            _existingHasModels = DirHasContent(System.IO.Path.Combine(engineDir, "models")) ||
+                                 DirHasContent(System.IO.Path.Combine(userProfile, ".cache", "torch", "hub", "checkpoints")) ||
+                                 DirHasContent(System.IO.Path.Combine(userProfile, ".cache", "huggingface", "hub"));
+            _existingHasCache = DirHasContent(System.IO.Path.Combine(engineDir, "cache"));
+            _existingHasCookies = HasCookieFiles(norm);
+            _existingHasPython = File.Exists(System.IO.Path.Combine(engineDir, "python", "python.exe"));
+
+            if (applySavedPrefs)
+            {
+                try
+                {
+                    string langPath = System.IO.Path.Combine(engineDir, "app_lang.json");
+                    if (File.Exists(langPath))
+                    {
+                        string txt = File.ReadAllText(langPath, Encoding.UTF8);
+                        if (txt.IndexOf("\"en\"", StringComparison.OrdinalIgnoreCase) >= 0) _isThai = false;
+                        else if (txt.IndexOf("\"th\"", StringComparison.OrdinalIgnoreCase) >= 0) _isThai = true;
+                    }
+                }
+                catch { }
+
+                if (string.Equals(_existingEdition, "deluxe", StringComparison.OrdinalIgnoreCase))
+                {
+                    _installDeluxe = true;
+                }
+
+                try
+                {
+                    string llmPath = System.IO.Path.Combine(engineDir, "llm_consent.json");
+                    if (File.Exists(llmPath))
+                    {
+                        string txt = File.ReadAllText(llmPath, Encoding.UTF8);
+                        if (txt.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0) _installLlm = true;
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static bool HasCookieFiles(string installDir)
+        {
+            string[] checkDirs = new[] { installDir, System.IO.Path.Combine(installDir, "pc-audio-engine") };
+            foreach (string d in checkDirs)
+            {
+                try
+                {
+                    if (!Directory.Exists(d)) continue;
+                    foreach (string f in Directory.EnumerateFiles(d, "*cookie*", SearchOption.TopDirectoryOnly))
+                    {
+                        return true;
+                    }
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        private string BuildPreservedSummaryText()
+        {
+            var items = new System.Collections.Generic.List<string>();
+            if (_existingHasModels) items.Add(T("โมเดล AI (models)", "AI models"));
+            if (_existingHasCache) items.Add(T("แคช (cache)", "caches"));
+            if (_existingHasCookies) items.Add(T("คุกกี้ (cookies)", "cookies"));
+            if (_existingHasPython) items.Add(T("สภาพแวดล้อม Python", "Python runtime"));
+            if (items.Count == 0)
+            {
+                return T("โมเดล AI, แคช และคุกกี้ (models/cache/cookies)", "AI models, caches, and cookies");
+            }
+            return string.Join(", ", items);
+        }
+
+        private static bool ShouldPreserveOnPatch(string relativePath, string destPath)
+        {
+            if (string.IsNullOrEmpty(relativePath) || string.IsNullOrEmpty(destPath)) return false;
+            if (!File.Exists(destPath)) return false;
+
+            string rel = relativePath.Replace('\\', '/').TrimStart('/').ToLowerInvariant();
+            if (rel.StartsWith("pc-audio-engine/models/") ||
+                rel.StartsWith("pc-audio-engine/cache/") ||
+                rel.StartsWith("pc-audio-engine/_dl_cache/") ||
+                rel.StartsWith("models/") ||
+                rel.StartsWith("cache/") ||
+                rel.StartsWith("userdata/") ||
+                rel.StartsWith("user_data/"))
+            {
+                return true;
+            }
+
+            if (rel == "pc-audio-engine/edition.json" ||
+                rel == "pc-audio-engine/app_lang.json" ||
+                rel == "pc-audio-engine/llm_consent.json" ||
+                rel == "pc-audio-engine/automix_model.json")
+            {
+                return true;
+            }
+
+            string fileName = System.IO.Path.GetFileName(rel);
+            if (fileName.Contains("cookie") ||
+                fileName.EndsWith(".db") ||
+                fileName.EndsWith(".db-wal") ||
+                fileName.EndsWith(".db-shm") ||
+                fileName.EndsWith(".sqlite") ||
+                fileName.EndsWith(".sqlite3") ||
+                fileName.EndsWith(".sqlite-wal") ||
+                fileName.EndsWith(".sqlite-shm") ||
+                fileName.EndsWith(".token") ||
+                fileName.EndsWith(".jsonl") ||
+                fileName.EndsWith(".jsonl.old"))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private static void ExtractEntryWithRetry(ZipArchiveEntry entry, string destPath)
+        {
+            const int maxAttempts = 6;
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                try
+                {
+                    entry.ExtractToFile(destPath, true);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    if ((ex is IOException || ex is UnauthorizedAccessException) && attempt < maxAttempts)
+                    {
+                        System.Threading.Thread.Sleep(250 * attempt);
+                        continue;
+                    }
+                    throw;
+                }
+            }
+        }
+
+        private static void CopyFileWithRetry(string srcPath, string destPath)
+        {
+            const int maxAttempts = 6;
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                try
+                {
+                    File.Copy(srcPath, destPath, true);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    if ((ex is IOException || ex is UnauthorizedAccessException) && attempt < maxAttempts)
+                    {
+                        System.Threading.Thread.Sleep(250 * attempt);
+                        continue;
+                    }
+                    throw;
+                }
+            }
+        }
+
+        private int StopLockingProcesses(string installDir)
+        {
+            int stopped = 0;
+            int selfPid = 0;
+            try { selfPid = Process.GetCurrentProcess().Id; } catch { }
+
+            string fullTarget;
+            try { fullTarget = System.IO.Path.GetFullPath(installDir).TrimEnd('\\', '/'); }
+            catch { return 0; }
+
+            string targetPrefix = fullTarget + "\\";
+            var killedPids = new System.Collections.Generic.HashSet<int>();
+
+            // 1. Gracefully close then kill Lyrisp.exe, embedded Java, and embedded Python running from installDir
+            string[] procNames = new[] { "Lyrisp", "javaw", "java", "pythonw", "python" };
+            foreach (string name in procNames)
+            {
+                Process[] list;
+                try { list = Process.GetProcessesByName(name); }
+                catch { continue; }
+
+                foreach (Process p in list)
+                {
+                    try
+                    {
+                        if (p.Id == selfPid || killedPids.Contains(p.Id)) continue;
+                        string exePath = "";
+                        try { exePath = p.MainModule != null ? p.MainModule.FileName : ""; } catch { }
+
+                        bool matchesDir = !string.IsNullOrEmpty(exePath) &&
+                                          exePath.StartsWith(targetPrefix, StringComparison.OrdinalIgnoreCase);
+                        bool isLyrispApp = string.Equals(name, "Lyrisp", StringComparison.OrdinalIgnoreCase) &&
+                                           (matchesDir || string.IsNullOrEmpty(exePath));
+
+                        if (!matchesDir && !isLyrispApp) continue;
+
+                        if (isLyrispApp)
+                        {
+                            try
+                            {
+                                if (p.CloseMainWindow())
+                                {
+                                    p.WaitForExit(1000);
+                                }
+                            }
+                            catch { }
+                        }
+
+                        if (!p.HasExited)
+                        {
+                            p.Kill();
+                            p.WaitForExit(3000);
+                        }
+                        killedPids.Add(p.Id);
+                        stopped++;
+                        AppendInstallLog(T("ปิดโปรเซสที่ใช้งานอยู่: ", "Stopped running process: ") + name + " (PID " + p.Id + ")");
+                    }
+                    catch { }
+                    finally
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
+                }
+            }
+
+            // 2. Catch orphaned engine.py / python processes launched outside embedded path (inspect CommandLine via CIM)
+            try
+            {
+                string escapedDir = fullTarget.Replace("'", "''");
+                string psScript =
+                    "$t = '" + escapedDir + "'; " +
+                    "Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='pythonw.exe' OR Name='Lyrisp.exe'\" -ErrorAction SilentlyContinue | " +
+                    "ForEach-Object { " +
+                    "$ep = [string]$_.ExecutablePath; $cl = [string]$_.CommandLine; " +
+                    "if (($ep -and $ep.StartsWith($t + '\\', [System.StringComparison]::OrdinalIgnoreCase)) " +
+                    "-or ($cl -and $cl.IndexOf($t, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) " +
+                    "-or (($_.Name -eq 'python.exe' -or $_.Name -eq 'pythonw.exe') -and $cl -and ($cl.IndexOf('pc-audio-engine\\engine.py', [System.StringComparison]::OrdinalIgnoreCase) -ge 0 -or $cl.IndexOf('pc-audio-engine/engine.py', [System.StringComparison]::OrdinalIgnoreCase) -ge 0))) " +
+                    "{ Write-Output ($_.ProcessId.ToString() + '|' + $_.Name) } }";
+
+                string encodedPs = Convert.ToBase64String(Encoding.Unicode.GetBytes(psScript));
+                var psi = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + encodedPs)
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true
+                };
+                using (var cimProc = Process.Start(psi))
+                {
+                    string output = cimProc.StandardOutput.ReadToEnd();
+                    cimProc.WaitForExit(6000);
+                    if (!string.IsNullOrEmpty(output))
+                    {
+                        foreach (string rawLine in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            string[] parts = rawLine.Trim().Split('|');
+                            if (parts.Length < 1) continue;
+                            int pid;
+                            if (!int.TryParse(parts[0], out pid)) continue;
+                            if (pid == selfPid || killedPids.Contains(pid)) continue;
+                            string pName = parts.Length > 1 ? parts[1] : "process";
+                            try
+                            {
+                                using (var targetProc = Process.GetProcessById(pid))
+                                {
+                                    if (!targetProc.HasExited)
+                                    {
+                                        targetProc.Kill();
+                                        targetProc.WaitForExit(3000);
+                                    }
+                                    killedPids.Add(pid);
+                                    stopped++;
+                                    AppendInstallLog(T("ปิดโปรเซส engine.py ที่ค้างอยู่: ", "Stopped orphaned process: ") + pName + " (PID " + pid + ")");
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (stopped > 0)
+            {
+                System.Threading.Thread.Sleep(500);
+            }
+            return stopped;
         }
 
         private void RegisterUninstall(string uninstallExe)

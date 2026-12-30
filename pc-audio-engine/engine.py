@@ -215,6 +215,81 @@ def ffmpeg_exe() -> str:
 # --------------------------------------------------------------------------- #
 # Download + decode
 # --------------------------------------------------------------------------- #
+_CACHE_MAX_BYTES = 512 * 1024 * 1024  # 512 MB cap on audio + canvas disk cache
+_CANVAS_MAX_DIRS = 8
+_cache_prune_lock = threading.Lock()
+
+
+def _prune_cache_dir(max_bytes: int = _CACHE_MAX_BYTES, max_canvas_dirs: int = _CANVAS_MAX_DIRS) -> None:
+    """Keep CACHE_DIR bounded so canvas/audio caches never exhaust disk space."""
+    if not _cache_prune_lock.acquire(blocking=False):
+        return
+    try:
+        now = time.time()
+        # 1. Remove legacy bloated 4K canvas_v3/v2/v1 dirs and stale temp dirs
+        for entry in list(CACHE_DIR.iterdir()):
+            name = entry.name
+            try:
+                if entry.is_dir():
+                    if name.startswith(("canvas_v3_", "canvas_v2_", "canvas_")) and not name.startswith("canvas_v4_"):
+                        shutil.rmtree(entry, ignore_errors=True)
+                    elif name.startswith(".tmp_canvas_") and (now - entry.stat().st_mtime) > 120.0:
+                        shutil.rmtree(entry, ignore_errors=True)
+            except Exception:
+                pass
+
+        # 2. Keep only the newest max_canvas_dirs canvas_v4_* directories
+        v4_dirs = []
+        for entry in list(CACHE_DIR.iterdir()):
+            if entry.is_dir() and entry.name.startswith("canvas_v4_"):
+                try:
+                    v4_dirs.append((entry.stat().st_mtime, entry))
+                except Exception:
+                    pass
+        v4_dirs.sort(key=lambda x: x[0], reverse=True)
+        for _, old_dir in v4_dirs[max_canvas_dirs:]:
+            shutil.rmtree(old_dir, ignore_errors=True)
+
+        # 3. Enforce total byte budget across disposable audio + canvas_v4 cache entries
+        protected = {"zenith_lyrics.db", "automix_model.json", "cookies.txt", ".yt_app_cookies.txt"}
+        items: list[tuple[float, int, Path]] = []
+        total_bytes = 0
+        for entry in list(CACHE_DIR.iterdir()):
+            if entry.name in protected:
+                continue
+            try:
+                st = entry.stat()
+                if entry.is_file():
+                    if entry.suffix in (".tmp", ".part", ".ytdl") and (now - st.st_mtime) < 120.0:
+                        continue
+                    sz = st.st_size
+                    total_bytes += sz
+                    items.append((st.st_mtime, sz, entry))
+                elif entry.is_dir() and entry.name.startswith("canvas_v4_"):
+                    sz = sum(f.stat().st_size for f in entry.rglob("*") if f.is_file())
+                    total_bytes += sz
+                    items.append((st.st_mtime, sz, entry))
+            except Exception:
+                pass
+        if total_bytes > max_bytes:
+            items.sort(key=lambda x: x[0])
+            for _, sz, target in items:
+                if total_bytes <= int(max_bytes * 0.8):
+                    break
+                try:
+                    if target.is_dir():
+                        shutil.rmtree(target, ignore_errors=True)
+                    else:
+                        target.unlink(missing_ok=True)
+                    total_bytes -= sz
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    finally:
+        _cache_prune_lock.release()
+
+
 def _cached_file(key: str) -> Optional[Path]:
     for p in glob.glob(str(CACHE_DIR / f"{key}.*")):
         if not p.endswith((".part", ".ytdl", ".tmp")) and os.path.getsize(p) > 8192:
@@ -300,6 +375,73 @@ def _download_direct(url: str, dest: Path) -> None:
     tmp.replace(dest)
 
 
+_yt_cookie_cache_mtime: float = -1.0
+
+
+def _resolve_ytdlp_cookie_file() -> Optional[Path]:
+    """Find Netscape cookies.txt or convert ~/.zenith_pc_cookie.txt into a Netscape jar for yt-dlp."""
+    global _yt_cookie_cache_mtime
+    for cand in (CACHE_DIR / "cookies.txt", _ENGINE_ROOT / "cookies.txt", Path.home() / ".zenith_yt_cookies.txt"):
+        try:
+            if cand.is_file() and cand.stat().st_size > 16:
+                return cand
+        except Exception:
+            pass
+    raw_file = Path.home() / ".zenith_pc_cookie.txt"
+    try:
+        if not raw_file.is_file() or raw_file.stat().st_size <= 8:
+            return None
+        mtime = raw_file.stat().st_mtime
+        jar_path = CACHE_DIR / ".yt_app_cookies.txt"
+        if jar_path.is_file() and _yt_cookie_cache_mtime == mtime and jar_path.stat().st_size > 32:
+            return jar_path
+        raw_text = raw_file.read_text(encoding="utf-8", errors="ignore").strip()
+        if not raw_text:
+            return None
+        if raw_text.startswith("# Netscape HTTP Cookie File"):
+            jar_path.write_text(raw_text, encoding="utf-8")
+            _yt_cookie_cache_mtime = mtime
+            return jar_path
+        lines = ["# Netscape HTTP Cookie File"]
+        exp = str(int(time.time()) + 86400 * 365)
+        for part in raw_text.split(";"):
+            kv = part.strip()
+            if "=" not in kv:
+                continue
+            k, v = kv.split("=", 1)
+            k = k.strip()
+            v = v.strip()
+            if not k or any(ch in k for ch in ("\t", "\r", "\n")) or any(ch in v for ch in ("\t", "\r", "\n")):
+                continue
+            lines.append(f".youtube.com\tTRUE\t/\tTRUE\t{exp}\t{k}\t{v}")
+        if len(lines) <= 1:
+            return None
+        tmp_jar = jar_path.with_suffix(".tmp")
+        tmp_jar.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        tmp_jar.replace(jar_path)
+        _yt_cookie_cache_mtime = mtime
+        return jar_path
+    except Exception:
+        return None
+
+
+def _format_ytdlp_user_error(raw_err: str) -> str:
+    low = (raw_err or "").lower()
+    if any(k in low for k in ("no space left", "errno 28", "disk full")):
+        return "พื้นที่ดิสก์ไม่พอสำหรับโหลดเพลง (กรุณาเคลียร์พื้นที่ไดรฟ์ C:) · Disk full"
+    if any(k in low for k in ("sign in", "cookies", "from-browser", "not a bot", "confirm your age", "authentication")):
+        return "YouTube ต้องการยืนยันตัวตน/Cookies สำหรับเพลงนี้ (ลองล็อกอินหรือเลือกเวอร์ชันอื่น) · YouTube requires sign-in/cookies"
+    if any(k in low for k in ("private video", "video unavailable", "not available in your country", "removed", "copyright")):
+        return "เพลงนี้ไม่พร้อมเล่นหรือถูกจำกัดสิทธิ์บน YouTube · Track unavailable or restricted"
+    if any(k in low for k in ("timed out", "timeout", "getaddrinfo", "connection reset", "failed to resolve")):
+        return "เชื่อมต่อ YouTube ไม่สำเร็จ (เครือข่ายช้าหรือหลุด) · Network timeout"
+    cleaned = re.sub(r"https?://\S+", "", raw_err or "").strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if len(cleaned) > 130:
+        cleaned = cleaned[-130:]
+    return cleaned or "โหลดเสียงจาก YouTube ไม่สำเร็จ · Audio download failed"
+
+
 def _download_ytdlp(video_id: str, source: str, key: str, audio_quality: str = "high") -> Path:
     clean_vid = (video_id or "").strip()
     if clean_vid and not re.fullmatch(r"[A-Za-z0-9_-]{4,32}", clean_vid):
@@ -319,12 +461,16 @@ def _download_ytdlp(video_id: str, source: str, key: str, audio_quality: str = "
     out_tmpl = str(CACHE_DIR / f"{key}.%(ext)s")
     quality_key = (audio_quality or "high").strip().lower()
     fmt = AUDIO_QUALITY_FORMATS.get(quality_key, AUDIO_QUALITY_FORMATS["high"])
-    attempts = [
-        ["--extractor-args", "youtube:player_client=android_vr,ios,tv_embedded,web", "--force-ipv4"],
-        ["--extractor-args", "youtube:player_client=web_creator,mweb,web"],
+    cookie_file = _resolve_ytdlp_cookie_file()
+    cookie_args = ["--cookies", str(cookie_file)] if cookie_file is not None else []
+    attempts: list[tuple[list[str], int]] = [
+        (["--extractor-args", "youtube:player_client=android_vr,ios,tv_embedded,web", "--force-ipv4", *cookie_args], 38),
+        (["--extractor-args", "youtube:player_client=ios,mweb,android_music,web_creator", *cookie_args], 38),
     ]
     last_err = ""
-    for extra in attempts:
+    auth_error_seen = False
+
+    def _run_attempt(extra: list[str], timeout_sec: int) -> tuple[Optional[Path], str]:
         cmd = [
             sys.executable, "-m", "yt_dlp",
             "-f", fmt,
@@ -337,12 +483,44 @@ def _download_ytdlp(video_id: str, source: str, key: str, audio_quality: str = "
             "--",
             target,
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=40, creationflags=NO_WINDOW)
-        path = _cached_file(key)
-        if res.returncode == 0 and path is not None:
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec, creationflags=NO_WINDOW)
+            path = _cached_file(key)
+            if res.returncode == 0 and path is not None:
+                return path, ""
+            return None, (res.stderr or res.stdout or "unknown error")[-400:]
+        except subprocess.TimeoutExpired:
+            return None, "yt-dlp timed out"
+        except Exception as exc:
+            return None, str(exc)[-300:]
+
+    for extra, t_out in attempts:
+        path, err = _run_attempt(extra, t_out)
+        if path is not None:
+            threading.Thread(target=_prune_cache_dir, daemon=True).start()
             return path
-        last_err = (res.stderr or res.stdout or "unknown error")[-300:]
-    raise RuntimeError(f"yt-dlp failed: {last_err}")
+        if err:
+            last_err = err
+            low_e = err.lower()
+            if any(k in low_e for k in ("sign in", "cookies", "from-browser", "not a bot", "confirm", "authentication")):
+                auth_error_seen = True
+
+    # Final safe fallback: try browser cookies ONLY when YouTube demanded auth/cookies (never crash if DB locked)
+    if auth_error_seen and cookie_file is None:
+        browsers = ("edge", "chrome") if os.name == "nt" else ("chrome", "safari")
+        for browser in browsers:
+            path, err = _run_attempt(
+                ["--cookies-from-browser", browser, "--extractor-args", "youtube:player_client=web,mweb"],
+                25,
+            )
+            if path is not None:
+                log(f"yt-dlp recovered auth via browser cookies ({browser})")
+                threading.Thread(target=_prune_cache_dir, daemon=True).start()
+                return path
+            if err and "could not copy" not in err.lower() and "database is locked" not in err.lower():
+                last_err = err
+
+    raise RuntimeError(_format_ytdlp_user_error(last_err))
 
 
 def fetch_audio(
@@ -377,6 +555,7 @@ def fetch_audio(
             t0 = time.time()
             _download_direct(source, dest)
             log(f"direct download {dest.stat().st_size / 1e6:.1f} MB in {time.time() - t0:.1f}s")
+            threading.Thread(target=_prune_cache_dir, daemon=True).start()
             return dest
         except Exception as exc:
             log(f"direct download failed ({exc}); falling back to yt-dlp")
@@ -1095,8 +1274,11 @@ def score_automix_transition(features: dict) -> float:
 @dataclass
 class Track:
     track_id: str
+    video_id: str = ""
     title: str = ""
     artist: str = ""
+    album_art: str = ""
+    album_name: str = ""
     mix: np.ndarray = field(default_factory=lambda: EMPTY)
     stems: Optional[Dict[str, np.ndarray]] = None
     playable: bool = False
@@ -1433,14 +1615,48 @@ class Player:
         gc.collect()
 
     # ---- preparation ---------------------------------------------------- #
-    def prepare(self, track_id: str, video_id: str, source: str, title: str, artist: str) -> Track:
+    def prepare(
+        self,
+        track_id: str,
+        video_id: str,
+        source: str,
+        title: str,
+        artist: str,
+        album_art: str = "",
+        album_name: str = "",
+    ) -> Track:
+        clean_vid = (video_id or "").strip()
+        if not clean_vid and "_" in (track_id or ""):
+            cand = track_id.rsplit("_", 1)[0]
+            if re.fullmatch(r"[A-Za-z0-9_-]{6,20}", cand):
+                clean_vid = cand
+        clean_art = (album_art or "").strip()
+        if not clean_art and re.fullmatch(r"[A-Za-z0-9_-]{11}", clean_vid):
+            clean_art = f"https://i.ytimg.com/vi/{clean_vid}/hqdefault.jpg"
         with self.lock:
             t = self.tracks.get(track_id)
             if t is not None and t.error is None:
+                if clean_vid and not t.video_id:
+                    t.video_id = clean_vid
+                if clean_art and not t.album_art:
+                    t.album_art = clean_art
+                if album_name and not t.album_name:
+                    t.album_name = album_name
+                if title and not t.title:
+                    t.title = title
+                if artist and not t.artist:
+                    t.artist = artist
                 return t
-            t = Track(track_id=track_id, title=title, artist=artist)
+            t = Track(
+                track_id=track_id,
+                video_id=clean_vid,
+                title=title,
+                artist=artist,
+                album_art=clean_art,
+                album_name=album_name or "",
+            )
             self.tracks[track_id] = t
-        self.io_pool.submit(self._load, t, video_id, source)
+        self.io_pool.submit(self._load, t, clean_vid or video_id, source)
         return t
 
     def _load(self, t: Track, video_id: str, source: str) -> None:
@@ -2398,10 +2614,20 @@ _start_diag_monitor()
 # --------------------------------------------------------------------------- #
 # HTTP API (the desktop app talks to this)
 # --------------------------------------------------------------------------- #
+if __name__ == "__main__":
+    import socket as _dup_sock
+    try:
+        with _dup_sock.create_connection(("127.0.0.1", 8765), timeout=0.35):
+            log("Audio engine already listening on 127.0.0.1:8765; exiting duplicate instance without touching auth token.")
+            sys.exit(0)
+    except OSError:
+        pass
+
 separator = StemSeparator()
 cue_detector = CueDetrDetector(separator.device)
 player = Player(separator, cue_detector)
 threading.Thread(target=warmup, args=(separator, cue_detector), daemon=True).start()
+threading.Thread(target=_prune_cache_dir, daemon=True, name="CachePruner").start()
 app = FastAPI(title="Zenith PC Audio Engine")
 
 _ALLOWED_LOCAL_HOSTS = {"127.0.0.1:8765", "localhost:8765", "127.0.0.1", "localhost"}
@@ -2458,6 +2684,8 @@ class PrepareReq(BaseModel):
     video_id: str = ""
     title: str = ""
     artist: str = ""
+    album_art: str = ""
+    album_name: str = ""
 
 
 class PlayReq(BaseModel):
@@ -2492,9 +2720,17 @@ def _deck(t: Optional[Track]):
         return None
     return {
         "track_id": t.track_id,
+        "video_id": t.video_id,
         "title": t.title,
         "artist": t.artist,
+        "album_art": t.album_art,
+        "album_name": t.album_name,
+        "duration_sec": round(float(t.duration_sec), 3),
+        "duration_ms": int(round(float(t.duration_sec) * 1000.0)),
         "bpm": t.bpm,
+        "energy": t.energy,
+        "valence": t.valence,
+        "key_idx": t.key_idx,
         "playable": t.playable,
         "stems_ready": t.stems_ready,
         "cue_source": t.cue_source,
@@ -2502,6 +2738,36 @@ def _deck(t: Optional[Track]):
         "outro_cue_sec": round(t.outro_cue / SAMPLE_RATE, 2),
         "cues_sec": t.cues_sec,
         "error": t.error,
+    }
+
+
+def _current_track_snapshot_locked() -> Optional[dict]:
+    a = player.deck_a
+    if a is None:
+        return None
+    pos_sec = player.pos_a / SAMPLE_RATE
+    dur_sec = float(a.duration_sec)
+    return {
+        "track_id": a.track_id,
+        "video_id": a.video_id,
+        "title": a.title,
+        "artist": a.artist,
+        "album_art": a.album_art,
+        "album_name": a.album_name,
+        "duration_sec": round(dur_sec, 3),
+        "duration_ms": int(round(dur_sec * 1000.0)),
+        "position_sec": round(pos_sec, 3),
+        "position_ms": int(round(pos_sec * 1000.0)),
+        "is_playing": player.is_playing,
+        "mixing": player.mixing,
+        "mix_progress": player.mix_progress / max(1, player.mix_len) if player.mixing else 0.0,
+        "playable": a.playable,
+        "stems_ready": a.stems_ready,
+        "bpm": a.bpm,
+        "energy": a.energy,
+        "valence": a.valence,
+        "key_idx": a.key_idx,
+        "error": a.error,
     }
 
 
@@ -2547,6 +2813,29 @@ def shutdown_engine():
     player.shutdown()
     threading.Timer(0.15, lambda: os._exit(0)).start()
     return {"ok": True}
+
+
+@app.get("/current_track")
+def current_track():
+    with player.lock:
+        a = player.deck_a
+        cur = _current_track_snapshot_locked()
+        return {
+            "has_track": a is not None,
+            "is_playing": player.is_playing,
+            "mixing": player.mixing,
+            "mix_progress": player.mix_progress / max(1, player.mix_len) if player.mixing else 0.0,
+            "position_sec": player.pos_a / SAMPLE_RATE if a else 0.0,
+            "position_ms": int(round((player.pos_a / SAMPLE_RATE) * 1000.0)) if a else 0,
+            "duration_sec": a.duration_sec if a else 0.0,
+            "duration_ms": int(round(a.duration_sec * 1000.0)) if a else 0,
+            "vocal_volume": player.vocal_volume,
+            "master_volume": player.master_volume,
+            "automix_enabled": player.automix_enabled,
+            "current_track": cur,
+            "deck_a": _deck(a),
+            "deck_b": _deck(player.deck_b),
+        }
 
 
 @app.get("/status")
@@ -2654,7 +2943,10 @@ def status():
             "eq_preset": player.eq_preset,
             "eq_gains": player.eq_gains,
             "position_sec": player.pos_a / SAMPLE_RATE if a else 0.0,
+            "position_ms": int(round((player.pos_a / SAMPLE_RATE) * 1000.0)) if a else 0,
             "duration_sec": a.duration_sec if a else 0.0,
+            "duration_ms": int(round(a.duration_sec * 1000.0)) if a else 0,
+            "current_track": _current_track_snapshot_locked(),
             "deck_a": _deck(a),
             "deck_b": _deck(player.deck_b),
             "pipeline": {
@@ -2690,8 +2982,11 @@ def status():
             },
             "prepared": {
                 k: {"playable": v.playable, "ready": v.stems_ready, "stems_ready": v.stems_ready,
+                    "video_id": v.video_id, "title": v.title, "artist": v.artist,
+                    "album_art": v.album_art, "album_name": v.album_name,
                     "bpm": v.bpm, "energy": v.energy, "valence": v.valence, "key_idx": v.key_idx,
-                    "duration_sec": v.duration_sec, "error": v.error}
+                    "duration_sec": v.duration_sec, "duration_ms": int(round(float(v.duration_sec) * 1000.0)),
+                    "error": v.error}
                 for k, v in player.tracks.items()
             },
         }
@@ -2701,7 +2996,15 @@ def status():
 
 @app.post("/prepare")
 def prepare(req: PrepareReq):
-    t = player.prepare(req.track_id, req.video_id, req.source, req.title, req.artist)
+    t = player.prepare(
+        req.track_id,
+        req.video_id,
+        req.source,
+        req.title,
+        req.artist,
+        album_art=req.album_art,
+        album_name=req.album_name,
+    )
     return {"track_id": t.track_id, "playable": t.playable}
 
 
@@ -2876,9 +3179,12 @@ def _resolve_canvas_media(safe_url: str, tmp_dir: Path) -> str:
                     w = int(res_m.group(1)) if res_m else 720
                     codecs_m = re.search(r'CODECS="([^"]+)"', line)
                     codecs = (codecs_m.group(1) if codecs_m else "").lower()
-                    # Pick highest available video resolution for full-clarity motion artwork
+                    # Pick <=720p variant (avoid 4K 2160x2160 which caused ~13 GB Skia RAM OOM & ~880 MB disk bloat)
                     is_avc = "avc1" in codecs
-                    score = (w * 10) + (1 if is_avc else 0)
+                    if w <= 720:
+                        score = (w * 10) + (50 if is_avc else 0)
+                    else:
+                        score = max(1, 7200 - (w - 720) * 5) + (50 if is_avc else 0)
                     variants.append((score, vurl))
 
             variant_url = max(variants, key=lambda x: x[0])[1] if variants else master_base
@@ -2926,15 +3232,24 @@ def _resolve_canvas_media(safe_url: str, tmp_dir: Path) -> str:
 
 @app.get("/canvas")
 def prepare_canvas(url: str):
-    """Decode Apple Music / Spotify looping motion artwork (.m3u8/.mp4) into complete cached JPEG frames."""
+    """Decode Apple Music / Spotify looping motion artwork (.m3u8/.mp4) into compact bounded JPEG frames (<=480px, 15fps, <=120 frames)."""
     safe_url = _validate_canvas_url(url)
     key = hashlib.sha256(safe_url.encode()).hexdigest()[:16]
-    out_dir = CACHE_DIR / f"canvas_v3_{key}"
+    out_dir = CACHE_DIR / f"canvas_v4_{key}"
     done_flag = out_dir / ".done"
     if done_flag.exists():
         existing = sorted(out_dir.glob("frame_*.jpg"))
         if len(existing) >= 4:
-            return {"key": key, "frames": len(existing), "fps": 24}
+            return {"key": key, "frames": min(len(existing), 120), "fps": 15}
+
+    _prune_cache_dir()
+    try:
+        if shutil.disk_usage(CACHE_DIR).free < 200 * 1024 * 1024:
+            raise HTTPException(status_code=507, detail="insufficient disk space for canvas cache")
+    except HTTPException:
+        raise
+    except Exception:
+        pass
 
     tmp_dir = CACHE_DIR / f".tmp_canvas_{key}_{os.getpid()}_{threading.get_ident()}"
     shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -2947,11 +3262,13 @@ def prepare_canvas(url: str):
             cmd += ["-protocol_whitelist", "https,tls,tcp,crypto", "-rw_timeout", "15000000"]
         cmd += [
             "-i", media_src,
-            "-vf", "fps=24",
-            "-q:v", "2",
+            "-t", "8",
+            "-vf", "fps=15,scale='min(480,iw)':'min(480,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v", "120",
+            "-q:v", "6",
             str(tmp_dir / "frame_%04d.jpg"),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180, creationflags=NO_WINDOW)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=120, creationflags=NO_WINDOW)
         frames = sorted(tmp_dir.glob("frame_*.jpg"))
         if res.returncode != 0 or len(frames) < 4:
             raise HTTPException(status_code=502, detail=f"canvas decode failed: {res.stderr[-200:]}")
@@ -2962,22 +3279,21 @@ def prepare_canvas(url: str):
         if out_dir.exists():
             shutil.rmtree(out_dir, ignore_errors=True)
         os.replace(tmp_dir, out_dir)
-        return {"key": key, "frames": len(frames), "fps": 24}
+        threading.Thread(target=_prune_cache_dir, daemon=True).start()
+        return {"key": key, "frames": min(len(frames), 120), "fps": 15}
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 @app.get("/canvas_frame/{key}/{idx}")
 def get_canvas_frame(key: str, idx: int):
-    if not re.fullmatch(r"[0-9a-f]{16}", key or "") or idx < 1:
+    if not re.fullmatch(r"[0-9a-f]{16}", key or "") or idx < 1 or idx > 120:
         raise HTTPException(status_code=400, detail="invalid frame request")
-    p = (CACHE_DIR / f"canvas_v3_{key}" / f"frame_{idx:04d}.jpg").resolve()
-    if not p.exists():
-        p = (CACHE_DIR / f"canvas_v2_{key}" / f"frame_{idx:03d}.jpg").resolve()
-    if not p.exists():
-        p = (CACHE_DIR / f"canvas_{key}" / f"frame_{idx:03d}.jpg").resolve()
+    p = (CACHE_DIR / f"canvas_v4_{key}" / f"frame_{idx:04d}.jpg").resolve()
     if not str(p).startswith(str(CACHE_DIR.resolve())) or not p.exists():
         raise HTTPException(status_code=404, detail="frame not found")
+    if p.stat().st_size > 1_500_000:
+        raise HTTPException(status_code=413, detail="canvas frame exceeds safe size")
     return FileResponse(str(p), media_type="image/jpeg")
 
 
@@ -3291,6 +3607,9 @@ STRICT_SLANG_RULES = (
     "'let them cook' = ปล่อยให้โชว์ของ; 'bussin' = โคตรดี/อร่อยจัด; 'sus' = น่าสงสัย; 'finna' = กำลังจะ; "
     "'hits different' = ฟีลดีโดนใจเป็นพิเศษ; 'sugar honey iced tea' = คำเลี่ยง S-H-I-T (ตัวแม่/ของจริง/โคตรแย่ตามบริบท).\n"
     "  3. Keep the translation natural, rhythmic, and emotionally faithful in the target language—like a real human lyricist.\n"
+    "  4. UNCENSORED EMOTIONAL & PROFANITY FIDELITY (DO NOT SANITIZE):\n"
+    "     * Drop all excessive politeness, censorship, or radio-safe softening. Match the EXACT raw emotion, attitude, anger, sensuality, heartbreak, or swagger of the song.\n"
+    "     * When lyrics use heavy slang, street language, or profanity/swear words (e.g., fuck, shit, bitch, ass, damn, hoe, etc.), translate them authentically according to the song's real context and vibe—using raw, natural colloquial/explicit wording in the target language when the line is genuinely aggressive, raw, or vulgar, and using fitting idiomatic emphasis when it's playful or hyperbolic (never artificially polite, never robotically literal).\n"
 )
 
 
@@ -3356,9 +3675,15 @@ def _translate_via_gemini_flash_lite(
                     params={"key": api_key.strip()},
                     json={
                         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                        "safetySettings": [
+                            {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
+                            {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
+                            {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
+                            {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
+                        ],
                         "generationConfig": {
                             "responseMimeType": "application/json",
-                            "temperature": 0.2,
+                            "temperature": 0.25,
                         },
                     },
                     timeout=45.0,

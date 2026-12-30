@@ -88,6 +88,9 @@ import com.music.zenith.ui.LocalPullToRefreshEnabled
 import com.music.zenith.ui.components.rememberElasticRefreshState
 import com.music.zenith.ui.player.PlayerPlatform
 import com.music.zenith.ui.screens.HomeScreen
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.hazeSource
 import io.ktor.client.request.*
@@ -100,6 +103,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -118,32 +122,60 @@ import kotlin.random.Random
 
 private val singleInstanceFocusRef = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)
 
-fun main() {
-    val instanceServer = try {
-        java.net.ServerSocket(47391, 4, java.net.InetAddress.getByName("127.0.0.1"))
-    } catch (_: Exception) {
-        runCatching {
-            java.net.Socket("127.0.0.1", 47391).use { sock ->
-                sock.soTimeout = 1000
-                sock.getOutputStream().write("FOCUS\n".toByteArray(Charsets.UTF_8))
-                sock.getOutputStream().flush()
-            }
+private fun bindSingleInstanceSocket(): java.net.ServerSocket? {
+    return runCatching {
+        java.net.ServerSocket().apply {
+            reuseAddress = true
+            bind(java.net.InetSocketAddress("127.0.0.1", 47391), 4)
         }
-        kotlin.system.exitProcess(0)
+    }.getOrNull()
+}
+
+private fun signalExistingInstance(): Boolean {
+    return runCatching {
+        java.net.Socket().use { sock ->
+            sock.connect(java.net.InetSocketAddress("127.0.0.1", 47391), 700)
+            sock.soTimeout = 900
+            sock.getOutputStream().write("FOCUS\n".toByteArray(Charsets.UTF_8))
+            sock.getOutputStream().flush()
+            val ack = sock.getInputStream().bufferedReader().readLine()
+            ack == "OK" || ack != null
+        }
+    }.getOrDefault(false)
+}
+
+fun main() {
+    var instanceServer = bindSingleInstanceSocket()
+    if (instanceServer == null) {
+        if (signalExistingInstance()) {
+            kotlin.system.exitProcess(0)
+        }
+        // Previous instance may have just exited or crashed; retry binding once cleanly
+        runCatching { Thread.sleep(250L) }
+        instanceServer = bindSingleInstanceSocket()
+        if (instanceServer == null) {
+            signalExistingInstance()
+            kotlin.system.exitProcess(0)
+        }
     }
+    val activeServer = instanceServer
     Thread {
-        while (!instanceServer.isClosed) {
+        while (!activeServer.isClosed) {
             try {
-                val client = instanceServer.accept()
+                val client = activeServer.accept()
                 client.use { s ->
                     s.soTimeout = 1000
                     val msg = s.getInputStream().bufferedReader().readLine()
                     if (msg == "FOCUS") {
                         singleInstanceFocusRef.get()?.invoke()
+                        runCatching {
+                            s.getOutputStream().write("OK\n".toByteArray(Charsets.UTF_8))
+                            s.getOutputStream().flush()
+                        }
                     }
                 }
             } catch (_: Exception) {
-                if (instanceServer.isClosed) break
+                if (activeServer.isClosed) break
             }
         }
     }.apply { isDaemon = true; name = "LyrispSingleInstance" }.start()
@@ -154,12 +186,28 @@ fun main() {
         System.setProperty("sun.java2d.d3d", "true")
         System.setProperty("sun.java2d.opengl", "false")
     }
+    // Cap Coil 3 desktop in-memory Skia bitmap cache so native heap / commit charge cannot balloon and fail makeFromBitmap
+    runCatching {
+        SingletonImageLoader.setSafe { context ->
+            ImageLoader.Builder(context)
+                .memoryCache {
+                    MemoryCache.Builder()
+                        .maxSizeBytes(96L * 1024L * 1024L)
+                        .build()
+                }
+                .build()
+        }
+    }
     ensureWindowsDgpuPreferenceAsync()
     PlayerPlatform.install(DesktopPlayerHost)
 
     Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
         writeCrashLog("UncaughtThread:${thread.name}", throwable)
-        runCatching { shutdownEngineSync() }
+        // Only terminate audio engine on unrecoverable JVM/native-fatal errors; transient AWT draw exceptions shouldn't kill playback
+        if (throwable is VirtualMachineError || throwable is LinkageError) {
+            runCatching { shutdownEngineSync() }
+            runCatching { activeServer.close() }
+        }
     }
     application {
         if (COOKIE_FILE.exists()) {
@@ -196,10 +244,25 @@ fun main() {
         val awtWindowRef = remember { java.util.concurrent.atomic.AtomicReference<java.awt.Window?>(null) }
         val lastF11ToggleMs = remember { java.util.concurrent.atomic.AtomicLong(0L) }
 
+        val shutdownOnce = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+
+        fun performCleanShutdown() {
+            if (!shutdownOnce.compareAndSet(false, true)) return
+            DesktopListeningStats.flush()
+            if (session.pcSettings.onlineSyncEnabled) {
+                runCatching { OnlineTelemetrySync.syncNow(session.pcSettings.telemetrySyncUrl) {} }
+            }
+            shutdownEngineSync()
+            runCatching { activeServer.close() }
+            runCatching { http.close() }
+            exitApplication()
+        }
+
         remember {
             Runtime.getRuntime().addShutdownHook(Thread {
                 DesktopListeningStats.flush()
                 shutdownEngineSync()
+                runCatching { activeServer.close() }
             })
             ensureEngineStartedAsync()
             true
@@ -248,7 +311,9 @@ fun main() {
         val windowIcon = remember {
             runCatching {
                 Thread.currentThread().contextClassLoader.getResourceAsStream("lyrisp-icon.png")?.use { stream ->
-                    BitmapPainter(SkiaImage.makeFromEncoded(stream.readAllBytes()).toComposeImageBitmap())
+                    SkiaImage.makeFromEncoded(stream.readAllBytes()).use { img ->
+                        BitmapPainter(img.toComposeImageBitmap())
+                    }
                 }
             }.getOrNull()
         }
@@ -299,16 +364,7 @@ fun main() {
 
         // Single borderless undecorated Window: ZERO flicker on F11 Fullscreen toggle!
         Window(
-            onCloseRequest = {
-                DesktopListeningStats.flush()
-                if (session.pcSettings.onlineSyncEnabled) {
-                    OnlineTelemetrySync.syncNow(session.pcSettings.telemetrySyncUrl) {}
-                }
-                shutdownEngineSync()
-                runCatching { instanceServer.close() }
-                runCatching { http.close() }
-                exitApplication()
-            },
+            onCloseRequest = { performCleanShutdown() },
             title = "Lyrisp",
             icon = windowIcon,
             state = windowState,
@@ -420,12 +476,7 @@ fun main() {
                         ZenithWindowChrome(
                             windowState = windowState,
                             isFullscreen = isFullscreen,
-                            onClose = {
-                                DesktopListeningStats.flush()
-                                shutdownEngineSync()
-                                runCatching { http.close() }
-                                exitApplication()
-                            },
+                            onClose = { performCleanShutdown() },
                             modifier = Modifier.align(Alignment.TopCenter).zIndex(50f),
                         )
                         FloatingCenterNavPill(
@@ -652,9 +703,45 @@ private fun ZenithOriginalApp(
 
     LaunchedEffect(session.signedIn) { loadHome() }
 
-    // Poll Python Audio Engine state
+    // Poll Python Audio Engine state (including seamless RAM track restore on startup/reconnect)
     LaunchedEffect(Unit) {
         var lastWatchdogTrackId: String? = null
+        var restoredRamPlayerOpened = false
+
+        fun buildRestoredQueueItem(deckObj: JsonObject, fallbackDurSec: Double = 0.0): QueueItem? {
+            val tid = deckObj["track_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+            val rawVid = deckObj["video_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            val inferredVid = rawVid ?: tid.substringBeforeLast('_').takeIf { it.length in 6..20 } ?: tid
+            val title = deckObj["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "Playing Track"
+            val artist = deckObj["artist"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val rawArt = deckObj["album_art"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            val art = rawArt ?: inferredVid.takeIf { Regex("^[A-Za-z0-9_-]{11}$").matches(it) }
+                ?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+            val albumName = deckObj["album_name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            val durSec = deckObj["duration_sec"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 }
+                ?: deckObj["duration_ms"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }?.let { it / 1000.0 }
+                ?: fallbackDurSec
+            val durText = if (durSec > 0.0) formatSec(durSec) else null
+            return QueueItem(
+                id = tid,
+                song = Song(
+                    videoId = inferredVid,
+                    title = title,
+                    artist = artist,
+                    thumbnailUrl = art,
+                    durationText = durText,
+                    albumName = albumName,
+                ),
+                playable = deckObj["playable"]?.jsonPrimitive?.booleanOrNull ?: true,
+                stemsReady = deckObj["stems_ready"]?.jsonPrimitive?.booleanOrNull ?: false,
+                bpm = deckObj["bpm"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 },
+                energy = deckObj["energy"]?.jsonPrimitive?.doubleOrNull,
+                valence = deckObj["valence"]?.jsonPrimitive?.doubleOrNull,
+                keyIdx = deckObj["key_idx"]?.jsonPrimitive?.intOrNull?.takeIf { it >= 0 },
+                error = deckObj["error"]?.jsonPrimitive?.contentOrNull,
+            )
+        }
+
         while (true) {
             try {
                 val text = withContext(Dispatchers.IO) { http.get("$ENGINE_URL/status").bodyAsText() }
@@ -752,6 +839,8 @@ private fun ZenithOriginalApp(
                     session.pipelineFallbackText = pipeObj["fallback_text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                 }
                 val deckAObj = obj["deck_a"]?.takeIf { it is JsonObject }?.jsonObject
+                val currentTrackObj = obj["current_track"]?.takeIf { it is JsonObject }?.jsonObject
+                val activeRamObj = deckAObj ?: currentTrackObj
                 if (deckAObj != null) {
                     val src = deckAObj["cue_source"]?.jsonPrimitive?.contentOrNull ?: "beat"
                     val inSec = deckAObj["intro_cue_sec"]?.jsonPrimitive?.doubleOrNull
@@ -762,9 +851,61 @@ private fun ZenithOriginalApp(
                 }
                 session.isPlaying = obj["is_playing"]?.jsonPrimitive?.booleanOrNull ?: false
                 val nowMixing = obj["mixing"]?.jsonPrimitive?.booleanOrNull ?: false
-                val deckAId = deckAObj?.get("track_id")?.jsonPrimitive?.contentOrNull
+                val deckAId = activeRamObj?.get("track_id")?.jsonPrimitive?.contentOrNull
                 val deckBObj = obj["deck_b"]?.takeIf { it is JsonObject }?.jsonObject
                 val deckBId = deckBObj?.get("track_id")?.jsonPrimitive?.contentOrNull
+                session.mixProgress = (obj["mix_progress"]?.jsonPrimitive?.doubleOrNull ?: 0.0).toFloat()
+                if (System.currentTimeMillis() > session.seekHoldUntilMs) {
+                    session.positionSec = obj["position_sec"]?.jsonPrimitive?.doubleOrNull
+                        ?: obj["position_ms"]?.jsonPrimitive?.longOrNull?.let { it / 1000.0 }
+                        ?: 0.0
+                }
+                session.durationSec = obj["duration_sec"]?.jsonPrimitive?.doubleOrNull
+                    ?: obj["duration_ms"]?.jsonPrimitive?.longOrNull?.let { it / 1000.0 }
+                    ?: 0.0
+
+                // Auto-restore active track from engine.py RAM when reconnecting or launching with background audio running
+                val activeRamPlayable = activeRamObj?.get("playable")?.jsonPrimitive?.booleanOrNull ?: false
+                val hasActiveRamTrack = activeRamObj != null && !deckAId.isNullOrBlank() &&
+                    (session.isPlaying || nowMixing || activeRamPlayable || session.durationSec > 0.5)
+                if (hasActiveRamTrack && session.pendingPlayIdx == null && session.queue.none { it.id == deckAId }) {
+                    val restoredA = buildRestoredQueueItem(activeRamObj, session.durationSec)
+                    if (restoredA != null) {
+                        val wasEmptyUi = session.queue.isEmpty() || session.currentIndex < 0
+                        if (wasEmptyUi) {
+                            session.queue.add(0, restoredA)
+                            session.currentIndex = 0
+                        } else {
+                            val insertPos = (session.currentIndex + 1).coerceIn(0, session.queue.size)
+                            session.queue.add(insertPos, restoredA)
+                            session.currentIndex = insertPos
+                        }
+                        session.requested.add(restoredA.id)
+                        session.playedNormalizedTitles.add(normalizeSongTitle(restoredA.song.title))
+                        session.onDeckTrackActivated(restoredA)
+                        if (deckBObj != null && !deckBId.isNullOrBlank() && deckBId != restoredA.id && session.queue.none { it.id == deckBId }) {
+                            buildRestoredQueueItem(deckBObj)?.let { restoredB ->
+                                val nextPos = (session.currentIndex + 1).coerceIn(0, session.queue.size)
+                                session.queue.add(nextPos, restoredB)
+                                session.requested.add(restoredB.id)
+                            }
+                        }
+                        obj["vocal_volume"]?.jsonPrimitive?.doubleOrNull?.let { v ->
+                            session.vocalVolume = v.toFloat().coerceIn(0f, 1f)
+                        }
+                        obj["master_volume"]?.jsonPrimitive?.doubleOrNull?.let { v ->
+                            session.masterVolume = v.toFloat().coerceIn(0f, 1f)
+                        }
+                        obj["automix_enabled"]?.jsonPrimitive?.booleanOrNull?.let { am ->
+                            session.automixEnabled = am
+                        }
+                        if (wasEmptyUi && !restoredRamPlayerOpened && (session.isPlaying || nowMixing)) {
+                            restoredRamPlayerOpened = true
+                            session.playerOpen = true
+                        }
+                    }
+                }
+
                 session.isMixing = nowMixing
                 if (nowMixing) {
                     if (session.mixingFromSong == null && deckAId != null) {
@@ -777,11 +918,6 @@ private fun ZenithOriginalApp(
                         session.mixTargetSong = null
                     }
                 }
-                session.mixProgress = (obj["mix_progress"]?.jsonPrimitive?.doubleOrNull ?: 0.0).toFloat()
-                if (System.currentTimeMillis() > session.seekHoldUntilMs) {
-                    session.positionSec = obj["position_sec"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-                }
-                session.durationSec = obj["duration_sec"]?.jsonPrimitive?.doubleOrNull ?: 0.0
 
                 if (deckAId != null && session.pendingPlayIdx == null && !session.isMixing) {
                     val idx = session.queue.indexOfFirst { it.id == deckAId }
@@ -1233,18 +1369,39 @@ private fun ZenithOriginalApp(
                     val count = meta["frames"]?.jsonPrimitive?.intOrNull ?: 0
                     val fps = meta["fps"]?.jsonPrimitive?.intOrNull ?: 15
                     if (count < 4) continue
-                    val cappedCount = count
+                    val cappedCount = count.coerceAtMost(120)
                     val imgs = ArrayList<ImageBitmap>(cappedCount)
+                    var decodedRgbaBytes = 0L
+                    val maxCanvasRgbaBytes = 64L * 1024L * 1024L // Hard 64 MB native RAM budget prevents Skia std::bad_alloc crash
                     for (i in 1..cappedCount) {
+                        ensureActive()
+                        if (decodedRgbaBytes >= maxCanvasRgbaBytes) break
                         val bytes = runCatching { http.get("$ENGINE_URL/canvas_frame/$key/$i").readRawBytes() }.getOrNull() ?: continue
-                        if (bytes.isNotEmpty()) {
-                            runCatching {
-                                val bmp = SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap()
-                                if (bmp.width > 0 && bmp.height > 0) bmp else null
+                        // Validate non-empty bounded JPEG/PNG payload before touching native Skia decoder
+                        val validHeader = bytes.size in 64..1_500_000 && (
+                            (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) ||
+                                (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte())
+                            )
+                        if (!validHeader) continue
+                        val bmp = runCatching {
+                            SkiaImage.makeFromEncoded(bytes).use { skImg ->
+                                if (skImg.width <= 0 || skImg.height <= 0 || skImg.width > 640 || skImg.height > 640) {
+                                    null
+                                } else {
+                                    val approxBytes = skImg.width.toLong() * skImg.height.toLong() * 4L
+                                    if (decodedRgbaBytes + approxBytes > maxCanvasRgbaBytes) {
+                                        null
+                                    } else {
+                                        val converted = skImg.toComposeImageBitmap()
+                                        if (converted.width > 0 && converted.height > 0) {
+                                            decodedRgbaBytes += approxBytes
+                                            converted
+                                        } else null
+                                    }
+                                }
                             }
-                                .getOrNull()
-                                ?.let { imgs.add(it) }
-                        }
+                        }.getOrNull()
+                        if (bmp != null) imgs.add(bmp)
                     }
                     if (imgs.size >= 4) return@runCatching fps to imgs
                 }
@@ -1316,7 +1473,15 @@ private fun ZenithOriginalApp(
                     setBody(
                         json.encodeToString(
                             PreparePayload.serializer(),
-                            PreparePayload(item.id, source, resolvedSong.videoId, resolvedSong.title, resolvedSong.artist),
+                            PreparePayload(
+                                track_id = item.id,
+                                source = source,
+                                video_id = resolvedSong.videoId,
+                                title = resolvedSong.title,
+                                artist = resolvedSong.artist,
+                                album_art = resolvedSong.thumbnailUrl.orEmpty(),
+                                album_name = resolvedSong.albumName.orEmpty(),
+                            ),
                         ),
                     )
                 }
@@ -1418,7 +1583,8 @@ private fun ZenithOriginalApp(
                     return@launch
                 }
                 if (cur.error != null) {
-                    session.playbackError = "เล่นไม่ได้ (${cur.song.title}): ${cur.error}"
+                    val cleanErr = cur.error.replace(Regex("https?://\\S+"), "").trim().take(150)
+                    session.playbackError = "เล่นไม่ได้ (${cur.song.title}): $cleanErr"
                     session.pendingPlayIdx = null
                     if (autoAdvance && skipAttempts < 5) {
                         val nextCandidate = ((curIdx + 1) until session.queue.size)
@@ -2760,14 +2926,27 @@ private fun ZenithOriginalApp(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().onFocusChanged { session.isTextInputFocused = it.isFocused },
                         )
+                        val missingClientIdMsg = uiText(
+                            "⚠ กรุณากรอก Spotify Developer Client ID ก่อนกดปุ่มนี้ (หรือใช้ช่องนำเข้าเพลย์ลิสต์สาธารณะด้านล่างแทนได้เลย)",
+                            "⚠ Please enter your Spotify Developer Client ID first (or use Quick Import Public Playlist below)."
+                        )
+                        val openingSpotifyMsg = uiText(
+                            "กำลังเปิดเบราว์เซอร์เพื่ออนุญาต Spotify...",
+                            "Opening Spotify authorization in browser..."
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             Button(
                                 onClick = {
-                                    session.spotifyClientId = spClientIdInput.trim()
+                                    val trimmedId = spClientIdInput.trim()
+                                    if (trimmedId.isBlank()) {
+                                        session.spotifyStatus = missingClientIdMsg
+                                        return@Button
+                                    }
+                                    session.spotifyClientId = trimmedId
                                     session.spotifySyncing = true
-                                    session.spotifyStatus = "Opening Spotify authorization in browser..."
+                                    session.spotifyStatus = openingSpotifyMsg
                                     scope.launch {
-                                        val conn = SpotifyClient.connectPkce(spClientIdInput)
+                                        val conn = SpotifyClient.connectPkce(trimmedId)
                                         conn.onSuccess { cfg ->
                                             session.spotifySignedIn = true
                                             session.spotifyDisplayName = cfg.displayName
@@ -2846,7 +3025,13 @@ private fun ZenithOriginalApp(
                             }
                         }
                         session.spotifyStatus?.let { msg ->
-                            Text(msg, color = Color(0xFFAEAEB2), fontSize = 11.sp)
+                            val isWarn = msg.startsWith("⚠") || msg.contains("error", ignoreCase = true) || msg.contains("failed", ignoreCase = true) || msg.contains("กรุณา")
+                            Text(
+                                msg,
+                                color = if (isWarn) Color(0xFFFF6B6B) else Color(0xFFAEAEB2),
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isWarn) FontWeight.SemiBold else FontWeight.Normal,
+                            )
                         }
                     }
                 },
