@@ -5247,6 +5247,8 @@ class LanPartyManager:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            if self.host_ip and self.host_ip not in ("127.0.0.1", "..."):
+                sock.bind((self.host_ip, 0))
         except Exception:
             pass
         hostname = socket.gethostname()
@@ -5263,6 +5265,9 @@ class LanPartyManager:
                     "track": trk,
                 }).encode("utf-8")
                 sock.sendto(msg, ("255.255.255.255", self.PORT_UDP))
+                parts = (self.host_ip or "").split(".")
+                if len(parts) == 4:
+                    sock.sendto(msg, (f"{parts[0]}.{parts[1]}.{parts[2]}.255", self.PORT_UDP))
             except Exception:
                 pass
             time.sleep(1.5)
@@ -5512,6 +5517,7 @@ class LanPartyManager:
 
 
 _party_mgr = LanPartyManager()
+_party_mgr.ensure_discovery_listener()
 
 
 class PartyHostReq(BaseModel):
