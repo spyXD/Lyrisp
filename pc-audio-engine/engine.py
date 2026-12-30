@@ -2504,14 +2504,15 @@ class Player:
             self._diag_last_status = str(status)
         outdata.fill(0.0)
         with self.lock:
+            pm = globals().get("_party_mgr")
             sr = self.stream_samplerate
             if sr == SAMPLE_RATE:
-                if _party_mgr.mode == "client":
-                    pcm = _party_mgr.pull_client_pcm(frames, self._stream_latency_ms())
+                if pm is not None and pm.mode == "client":
+                    pcm = pm.pull_client_pcm(frames, self._stream_latency_ms())
                 else:
                     pcm = self._render_pcm_locked(frames)
-                    if pcm is not None and _party_mgr.mode == "host":
-                        pcm = _party_mgr.process_host_pcm(pcm, self._stream_latency_ms())
+                    if pcm is not None and pm is not None and pm.mode == "host":
+                        pcm = pm.process_host_pcm(pcm, self._stream_latency_ms())
                 if pcm is not None:
                     self._write_out_channels(outdata, pcm, len(pcm))
                 return
@@ -2521,12 +2522,12 @@ class Player:
             self._resamp_frac += frames * step
             src_n = int(self._resamp_frac)
             self._resamp_frac -= src_n
-            if _party_mgr.mode == "client":
-                pcm = _party_mgr.pull_client_pcm(max(1, src_n), self._stream_latency_ms())
+            if pm is not None and pm.mode == "client":
+                pcm = pm.pull_client_pcm(max(1, src_n), self._stream_latency_ms())
             else:
                 pcm = self._render_pcm_locked(max(1, src_n))
-                if pcm is not None and _party_mgr.mode == "host":
-                    pcm = _party_mgr.process_host_pcm(pcm, self._stream_latency_ms())
+                if pcm is not None and pm is not None and pm.mode == "host":
+                    pcm = pm.process_host_pcm(pcm, self._stream_latency_ms())
             if pcm is None:
                 return
             if self._resamp_prev is not None:
@@ -2625,6 +2626,7 @@ if __name__ == "__main__":
 
 separator = StemSeparator()
 cue_detector = CueDetrDetector(separator.device)
+_party_mgr = None
 player = Player(separator, cue_detector)
 threading.Thread(target=warmup, args=(separator, cue_detector), daemon=True).start()
 threading.Thread(target=_prune_cache_dir, daemon=True, name="CachePruner").start()
