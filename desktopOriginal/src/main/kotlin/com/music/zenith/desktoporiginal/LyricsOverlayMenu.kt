@@ -12,6 +12,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +34,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
+import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Shared Frosted Liquid Glass popover surface used across NowPlaying and PlayerBar.
@@ -159,6 +179,13 @@ fun LyricsOverlayMenuPopup(
     }
 }
 
+private data class PartyPopoverHost(
+    val name: String,
+    val ip: String,
+    val port: Int,
+    val track: String,
+)
+
 @Composable
 fun AudioOutputPopoverContent(
     session: ZenithSessionState,
@@ -169,6 +196,31 @@ fun AudioOutputPopoverContent(
 ) {
     val active = session.currentItem ?: return
     val artUrl = hiResArt(active.song.thumbnailUrl)
+    val scope = rememberCoroutineScope()
+    var discoveredHosts by remember { mutableStateOf<List<PartyPopoverHost>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            runCatching {
+                val txt = withContext(Dispatchers.IO) { http.get("$ENGINE_URL/party/status").bodyAsText() }
+                val obj = json.parseToJsonElement(txt).jsonObject
+                session.partyMode = obj["mode"]?.jsonPrimitive?.content ?: "off"
+                session.partyClientsCount = obj["clients_count"]?.jsonPrimitive?.intOrNull ?: 0
+                val arr = obj["discovered_hosts"]?.jsonArray.orEmpty()
+                discoveredHosts = arr.mapNotNull { el ->
+                    val o = el.jsonObject
+                    val ip = o["ip"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                    PartyPopoverHost(
+                        name = o["name"]?.jsonPrimitive?.content ?: ip,
+                        ip = ip,
+                        port = o["port"]?.jsonPrimitive?.intOrNull ?: 8766,
+                        track = o["track"]?.jsonPrimitive?.content.orEmpty(),
+                    )
+                }
+            }
+            delay(1500)
+        }
+    }
 
     FrostedPopover(haze, width = 330.dp) {
         Row(
@@ -239,6 +291,62 @@ fun AudioOutputPopoverContent(
 
         HorizontalDivider(color = Color(0x22FFFFFF), modifier = Modifier.padding(vertical = 10.dp))
         PopoverRow(Icons.Rounded.Equalizer, "EQ (${session.eqPreset})", onOpenEq)
+        if (discoveredHosts.isNotEmpty()) {
+            Text(
+                uiText("พบเครื่องในวง LAN (กดเพื่อซิงค์)", "Discovered on LAN (Tap to Sync)"),
+                color = Color(0xE638BDF8),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp, start = 6.dp),
+            )
+            discoveredHosts.take(4).forEach { host ->
+                val hostLabel = if (host.track.isNotBlank()) "${host.name} · ${host.track}" else "${host.name} (${host.ip})"
+                val isJoined = session.partyMode == "client"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                        .pcHoverHighlight(CircleShape, Color.White.copy(alpha = 0.14f))
+                        .background(if (isJoined) Color(0x4538BDF8) else Color(0x1CFFFFFF), CircleShape)
+                        .clickable {
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        if (isJoined) {
+                                            http.post("$ENGINE_URL/party/client/leave")
+                                            session.partyMode = "off"
+                                        } else {
+                                            http.post("$ENGINE_URL/party/client/join") {
+                                                contentType(ContentType.Application.Json)
+                                                setBody("""{"host_ip":"${host.ip}","port":${host.port}}""")
+                                            }
+                                            session.partyMode = "client"
+                                        }
+                                    }
+                                }
+                                session.closeOverlays()
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Podcasts, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
+                    Text(
+                        hostLabel,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = if (isJoined) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (isJoined) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Synced", tint = Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
         val partyPopoverLabel = when (session.partyMode) {
             "host" -> uiText("โหมดปาร์ตี้ (Host · ${session.partyClientsCount})", "Party Sync (Host · ${session.partyClientsCount})")
             "client" -> uiText("โหมดปาร์ตี้ (รับเสียง ✓)", "Party Sync (Synced ✓)")
