@@ -239,5 +239,14 @@ fun AudioOutputPopoverContent(
 
         HorizontalDivider(color = Color(0x22FFFFFF), modifier = Modifier.padding(vertical = 10.dp))
         PopoverRow(Icons.Rounded.Equalizer, "EQ (${session.eqPreset})", onOpenEq)
+        val partyPopoverLabel = when (session.partyMode) {
+            "host" -> uiText("โหมดปาร์ตี้ (Host · ${session.partyClientsCount})", "Party Sync (Host · ${session.partyClientsCount})")
+            "client" -> uiText("โหมดปาร์ตี้ (รับเสียง ✓)", "Party Sync (Synced ✓)")
+            else -> uiText("โหมดปาร์ตี้ (LAN)", "Party Sync (LAN)")
+        }
+        PopoverRow(Icons.Rounded.Podcasts, partyPopoverLabel) {
+            session.closeOverlays()
+            session.showPartyDialog = true
+        }
     }
 }
