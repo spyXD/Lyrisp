@@ -1453,6 +1453,9 @@ class Player:
         self.stream_samplerate: int = SAMPLE_RATE
         self._resamp_frac: float = 0.0
         self._resamp_prev: Optional[np.ndarray] = None
+        self._hotplug_lock = threading.Lock()
+        self._user_pinned_device: bool = False
+        self._known_winmm_devs: tuple[str, ...] = self._winmm_output_names()
         self.output_device_name: str = self._resolve_device_name(None)
         self._cleanup_event = threading.Event()
         threading.Thread(target=self._cleanup_worker, daemon=True, name="EngineCleanupWorker").start()
@@ -1460,6 +1463,89 @@ class Player:
             self._open_stream_with_fallback(None)
         )
         self._refresh_detected_spatial_profile()
+
+    @staticmethod
+    def _winmm_output_names() -> tuple[str, ...]:
+        if sys.platform != "win32":
+            return ()
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+
+            class _WAVEOUTCAPSW(ctypes.Structure):
+                _fields_ = [
+                    ("wMid", wt.WORD),
+                    ("wPid", wt.WORD),
+                    ("vDriverVersion", wt.UINT),
+                    ("szPname", wt.WCHAR * 32),
+                    ("dwFormats", wt.DWORD),
+                    ("wChannels", wt.WORD),
+                    ("wReserved1", wt.WORD),
+                    ("dwSupport", wt.DWORD),
+                ]
+
+            winmm = ctypes.windll.winmm
+            n = winmm.waveOutGetNumDevs()
+            names: list[str] = []
+            for i in range(n):
+                caps = _WAVEOUTCAPSW()
+                if winmm.waveOutGetDevCapsW(i, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
+                    names.append(str(caps.szPname).strip())
+            return tuple(sorted(names))
+        except Exception:
+            return ()
+
+    def refresh_hotplug_devices(self, force: bool = False) -> bool:
+        """Detect newly plugged/unplugged Windows audio devices (e.g. Bluetooth/USB headphones) and refresh PortAudio."""
+        if not self._hotplug_lock.acquire(blocking=False):
+            return False
+        try:
+            live = self._winmm_output_names()
+            if not force and (not live or live == self._known_winmm_devs):
+                return False
+            prev = self._known_winmm_devs
+            self._known_winmm_devs = live
+            old_stream = None
+            with self.lock:
+                old_stream = self.stream
+                self.stream = None
+            if old_stream is not None:
+                try:
+                    old_stream.stop()
+                    old_stream.close()
+                except Exception:
+                    pass
+            try:
+                sd._terminate()
+                sd._initialize()
+            except Exception as exc:
+                log(f"PortAudio reinit warning: {exc}")
+
+            target_id: Optional[int] = None
+            added = set(live) - set(prev)
+            if self._user_pinned_device and not added and self.output_device_name:
+                want = self.output_device_name.strip().lower()
+                for idx, dev in enumerate(sd.query_devices()):
+                    if dev.get("max_output_channels", 0) >= 2 and str(dev.get("name", "")).strip().lower() == want:
+                        target_id = idx
+                        break
+
+            new_stream, actual_id, actual_sr, resolved_name = self._open_stream_with_fallback(target_id)
+            with self.lock:
+                self.stream = new_stream
+                self.output_device_id = actual_id
+                self.stream_samplerate = actual_sr
+                self.output_device_name = resolved_name
+                self._resamp_frac = 0.0
+                self._resamp_prev = None
+            self._refresh_detected_spatial_profile()
+            log(f"Audio hot-plug refreshed -> {resolved_name} (id={actual_id}, {actual_sr} Hz, auto_spatial={self._detected_spatial_mode})")
+            return True
+        except Exception as exc:
+            log(f"Audio hot-plug refresh failed: {exc}")
+            return False
+        finally:
+            self._hotplug_lock.release()
 
     @staticmethod
     def _detect_spatial_profile(device_id: Optional[int], fallback_name: str = "") -> tuple[str, int, str]:
@@ -1505,10 +1591,12 @@ class Player:
 
     def _cleanup_worker(self) -> None:
         while True:
-            self._cleanup_event.wait()
-            self._cleanup_event.clear()
-            time.sleep(0.25)
-            self._evict_others()
+            triggered = self._cleanup_event.wait(timeout=2.5)
+            if triggered:
+                self._cleanup_event.clear()
+                time.sleep(0.25)
+                self._evict_others()
+            self.refresh_hotplug_devices()
 
     @staticmethod
     def _resolve_device_name(device_id: Optional[int]) -> str:
@@ -1605,6 +1693,7 @@ class Player:
         raise last_err if last_err else RuntimeError("No usable audio output stream")
 
     def list_outputs(self) -> list[dict]:
+        self.refresh_hotplug_devices()
         devices = sd.query_devices()
         hostapis = sd.query_hostapis()
         default_out = sd.default.device[1]
@@ -1654,6 +1743,7 @@ class Player:
         return result
 
     def set_output_device(self, device_id: Optional[int]) -> str:
+        self._user_pinned_device = device_id is not None
         # Open stream OUTSIDE self.lock to prevent PortAudio callback/lock deadlock!
         new_stream, actual_id, actual_sr, resolved_name = self._open_stream_with_fallback(device_id)
         with self.lock:
