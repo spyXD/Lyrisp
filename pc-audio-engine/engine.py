@@ -2312,42 +2312,42 @@ class Player:
         t_vec = np.clip((self.mix_progress + np.arange(k, dtype=np.float32)) / max(1, self.mix_len), 0.0, 1.0)[:, None]
         t_mid = float(t_vec[k // 2, 0]) if k > 0 else 1.0
 
-        # Vocals: Deck A clears by 0.34, Deck B enters cleanly at 0.66 (never clash!)
+        # Vocals: Deck A clears by 0.34, Deck B enters cleanly at 0.62 (never clash!)
         va = vg * 0.5 * (1.0 + np.cos(np.pi * np.clip(t_vec / 0.34, 0.0, 1.0)))
-        vb = vg * 0.5 * (1.0 - np.cos(np.pi * np.clip((t_vec - 0.66) / 0.34, 0.0, 1.0)))
+        vb = vg * 0.5 * (1.0 - np.cos(np.pi * np.clip((t_vec - 0.62) / 0.38, 0.0, 1.0)))
 
         if self._mix_is_filter_style:
-            # DJ_FILTER mode (tempi >13% apart): crisp DJ filter sweep + clean bass swap, zero double-beat mud
-            u_low = np.clip((t_vec - 0.48) / 0.12, 0.0, 1.0)
-            ba = np.cos(u_low * (np.pi * 0.5))
-            bb = np.sin(u_low * (np.pi * 0.5))
-            u_swap = np.clip((t_vec - 0.36) / 0.26, 0.0, 1.0)
+            # DJ_FILTER mode (tempi >13% apart): Melody-Lead + crisp Downbeat Swap (no double-beat clash)
+            u_swap = np.clip((t_vec - 0.46) / 0.08, 0.0, 1.0)
+            ba = np.cos(u_swap * (np.pi * 0.5))
+            bb = np.sin(u_swap * (np.pi * 0.5))
             drums_a = np.cos(u_swap * (np.pi * 0.5))
             drums_b = np.sin(u_swap * (np.pi * 0.5))
-            other_a = np.cos(np.clip(t_vec / 0.72, 0.0, 1.0) * (np.pi * 0.5))
-            other_b = np.sin(np.clip((t_vec - 0.24) / 0.72, 0.0, 1.0) * (np.pi * 0.5))
+            other_a = np.cos(np.clip((t_vec - 0.44) / 0.48, 0.0, 1.0) * (np.pi * 0.5))
+            other_b = np.sin(np.clip((t_vec - 0.12) / 0.48, 0.0, 1.0) * (np.pi * 0.5))
         else:
-            # DJ_BLEND mode: NEVER stretch bass — hold Deck A bass until cur_rate==1.0x, then crisp Bass Drop at [0.58..0.66]
-            u_low = np.clip((t_vec - 0.56) / 0.10, 0.0, 1.0)
-            ba = np.cos(u_low * (np.pi * 0.5))
-            bb = np.sin(u_low * (np.pi * 0.5))
-            u_drm = np.clip((t_vec - 0.34) / 0.24, 0.0, 1.0)
-            drums_a = np.cos(u_drm * (np.pi * 0.5))
-            drums_b = np.sin(u_drm * (np.pi * 0.5))
-            # Melodic / Other warm crossfade across middle 56%
-            other_a = np.cos(np.clip((t_vec - 0.18) / 0.58, 0.0, 1.0) * (np.pi * 0.5))
-            other_b = np.sin(np.clip((t_vec - 0.24) / 0.58, 0.0, 1.0) * (np.pi * 0.5))
+            # DJ_BLEND mode (Melody-Lead + Clean Downbeat Swap):
+            # 1) [0.00..0.47]: Deck A keeps drums+bass alone while Deck B floats in ONLY melody (`other`) via Key Lock.
+            # 2) [0.47..0.53]: Crisp single-beat swap from Deck A drums+bass to Deck B drums+bass at pure 1.0x!
+            # 3) [0.53..1.00]: Deck A `other` fades out while Deck B vocals enter cleanly.
+            u_swap = np.clip((t_vec - 0.47) / 0.06, 0.0, 1.0)
+            ba = np.cos(u_swap * (np.pi * 0.5))
+            bb = np.sin(u_swap * (np.pi * 0.5))
+            drums_a = np.cos(u_swap * (np.pi * 0.5))
+            drums_b = np.sin(u_swap * (np.pi * 0.5))
+            other_a = np.cos(np.clip((t_vec - 0.46) / 0.46, 0.0, 1.0) * (np.pi * 0.5))
+            other_b = np.sin(np.clip((t_vec - 0.12) / 0.48, 0.0, 1.0) * (np.pi * 0.5))
 
-        # Keep Deck B instruments/drums locked to Deck A's BPM through [0..0.50], then relax
-        # completely back to 1.0x by 0.58 — BEFORE unstretched Bass Drop (0.58..0.66) & Vocals (0.66).
-        cur_rate = self.mix_rate_b + (1.0 - self.mix_rate_b) * min(1.0, max(0.0, (t_mid - 0.48) / 0.10))
-        if k > 0 and float(t_vec[-1, 0]) >= 0.58:
+        # Stretch ONLY Deck B melody (`other`) during [0.00..0.40], then relax back to 1.0x by 0.47
+        # BEFORE the crisp drums+bass swap at [0.47..0.53] so drums & bass always hit at native 1.0x!
+        cur_rate = self.mix_rate_b + (1.0 - self.mix_rate_b) * min(1.0, max(0.0, (t_mid - 0.40) / 0.07))
+        if k > 0 and float(t_vec[0, 0]) >= 0.47:
             cur_rate = 1.0
 
         mix_a = self._render(a, self.pos_a, k, va, ba, drums_a, other_a)
         # Apply DJ High-Pass sweep on outgoing mix_a during swap/exit to thin out clashing lows cleanly
-        if t_mid > 0.25 and k > 0:
-            hpf_strength = min(1.0, max(0.0, (t_mid - 0.25) / 0.42))
+        if t_mid > 0.35 and k > 0:
+            hpf_strength = min(1.0, max(0.0, (t_mid - 0.35) / 0.25))
             alpha_lp = float(np.clip(0.015 + 0.115 * hpf_strength, 0.015, 0.14))
             st = self._mix_hpf_state
             one_m_a = 1.0 - alpha_lp
@@ -2363,22 +2363,12 @@ class Player:
             mix_a = mix_a - lp_out.astype(np.float32, copy=False) * (0.92 * hpf_strength)
 
         sb = b.stems if b.stems_ready else None
-        if sb is not None and abs(cur_rate - 1.0) > 0.004 and k > 1:
+        if sb is not None and abs(cur_rate - 1.0) > 0.004 and float(t_vec[-1, 0]) < 0.47 and k > 1:
             pos0 = int(self.pos_b)
-            # Key Lock (WSOLA Master Tempo): beat-match drums + other without pitch/timbre shift.
-            # NEVER stretch bass or vocals — bass stays untouched at 1.0x until Bass Drop.
-            end_b_1x = min(pos0 + k, b.num_samples)
-            nb_1x = max(0, end_b_1x - pos0)
-            bass_1x = np.zeros((k, 2), dtype=np.float32)
-            if nb_1x > 0:
-                bass_1x[:nb_1x] = sb["bass"][pos0:end_b_1x]
-            drums_kl = self._wsola_drums.process(sb["drums"], pos0, k, cur_rate)
+            # Key Lock (WSOLA) ONLY on melodic `other` during Melody-Lead phase (drums_b==0, bb==0, vb==0).
+            # Drums & bass NEVER pass through WSOLA and always enter at native 1.0x on the Downbeat Swap!
             other_kl = self._wsola_other.process(sb["other"], pos0, k, cur_rate)
-            mix_b = (
-                bass_1x * bb
-                + drums_kl * drums_b
-                + other_kl * other_b
-            )
+            mix_b = other_kl * other_b
             self.pos_b += k * cur_rate
         else:
             mix_b = self._render(b, int(round(self.pos_b)), k, vb, bb, drums_b, other_b)
