@@ -2224,38 +2224,38 @@ class Player:
         vb = vg * 0.5 * (1.0 - np.cos(np.pi * np.clip((t_vec - 0.66) / 0.34, 0.0, 1.0)))
 
         if self._mix_is_filter_style:
-            # DJ_FILTER mode (tempi >13% apart): warm filter sweep + clean handoff at midpoint, zero double-beat mud
-            u_swap = np.clip((t_vec - 0.35) / 0.30, 0.0, 1.0)
-            drums_a = np.cos(u_swap * (np.pi * 0.5))
-            drums_b = np.sin(u_swap * (np.pi * 0.5))
-            ba = drums_a
-            bb = drums_b
-            other_a = np.cos(np.clip(t_vec / 0.68, 0.0, 1.0) * (np.pi * 0.5))
-            other_b = np.sin(np.clip((t_vec - 0.32) / 0.68, 0.0, 1.0) * (np.pi * 0.5))
-        else:
-            # DJ_BLEND mode: Tight DJ Bass+Kick Swap in [0.40..0.58] so two kicks never double-strike!
-            u_low = np.clip((t_vec - 0.40) / 0.18, 0.0, 1.0)
+            # DJ_FILTER mode (tempi >13% apart): crisp DJ filter sweep + clean bass swap, zero double-beat mud
+            u_low = np.clip((t_vec - 0.48) / 0.12, 0.0, 1.0)
             ba = np.cos(u_low * (np.pi * 0.5))
             bb = np.sin(u_low * (np.pi * 0.5))
-            u_drm = np.clip((t_vec - 0.36) / 0.24, 0.0, 1.0)
+            u_swap = np.clip((t_vec - 0.36) / 0.26, 0.0, 1.0)
+            drums_a = np.cos(u_swap * (np.pi * 0.5))
+            drums_b = np.sin(u_swap * (np.pi * 0.5))
+            other_a = np.cos(np.clip(t_vec / 0.72, 0.0, 1.0) * (np.pi * 0.5))
+            other_b = np.sin(np.clip((t_vec - 0.24) / 0.72, 0.0, 1.0) * (np.pi * 0.5))
+        else:
+            # DJ_BLEND mode: NEVER stretch bass — hold Deck A bass until cur_rate==1.0x, then crisp Bass Drop at [0.58..0.66]
+            u_low = np.clip((t_vec - 0.56) / 0.10, 0.0, 1.0)
+            ba = np.cos(u_low * (np.pi * 0.5))
+            bb = np.sin(u_low * (np.pi * 0.5))
+            u_drm = np.clip((t_vec - 0.34) / 0.24, 0.0, 1.0)
             drums_a = np.cos(u_drm * (np.pi * 0.5))
             drums_b = np.sin(u_drm * (np.pi * 0.5))
             # Melodic / Other warm crossfade across middle 56%
             other_a = np.cos(np.clip((t_vec - 0.18) / 0.58, 0.0, 1.0) * (np.pi * 0.5))
             other_b = np.sin(np.clip((t_vec - 0.24) / 0.58, 0.0, 1.0) * (np.pi * 0.5))
 
-        # Keep Deck B locked to Deck A's BPM through the drum swap (0..0.54), then relax
-        # completely back to 1.0x by 0.64 — BEFORE Deck B vocals enter at 0.66 — so vocals
-        # are NEVER time-stretched and NEVER stutter/drift against pos_b.
-        cur_rate = self.mix_rate_b + (1.0 - self.mix_rate_b) * min(1.0, max(0.0, (t_mid - 0.54) / 0.10))
-        if k > 0 and float(t_vec[-1, 0]) >= 0.66:
+        # Keep Deck B instruments/drums locked to Deck A's BPM through [0..0.50], then relax
+        # completely back to 1.0x by 0.58 — BEFORE unstretched Bass Drop (0.58..0.66) & Vocals (0.66).
+        cur_rate = self.mix_rate_b + (1.0 - self.mix_rate_b) * min(1.0, max(0.0, (t_mid - 0.48) / 0.10))
+        if k > 0 and float(t_vec[-1, 0]) >= 0.58:
             cur_rate = 1.0
 
         mix_a = self._render(a, self.pos_a, k, va, ba, drums_a, other_a)
-        # Apply gentle 1-pole DJ High-Pass sweep on outgoing mix_a during swap/exit to thin out clashing lows cleanly
-        if t_mid > 0.32 and k > 0:
-            hpf_strength = min(1.0, max(0.0, (t_mid - 0.32) / 0.40))
-            alpha_lp = float(np.clip(0.015 + 0.095 * hpf_strength, 0.015, 0.12))
+        # Apply DJ High-Pass sweep on outgoing mix_a during swap/exit to thin out clashing lows cleanly
+        if t_mid > 0.25 and k > 0:
+            hpf_strength = min(1.0, max(0.0, (t_mid - 0.25) / 0.42))
+            alpha_lp = float(np.clip(0.015 + 0.115 * hpf_strength, 0.015, 0.14))
             st = self._mix_hpf_state
             one_m_a = 1.0 - alpha_lp
             zi = (one_m_a * st)[None, :].astype(np.float32, copy=False)
@@ -2267,7 +2267,7 @@ class Player:
                 zi=zi,
             )
             self._mix_hpf_state = lp_out[-1].astype(np.float32, copy=True)
-            mix_a = mix_a - lp_out.astype(np.float32, copy=False) * (0.85 * hpf_strength)
+            mix_a = mix_a - lp_out.astype(np.float32, copy=False) * (0.92 * hpf_strength)
 
         sb = b.stems if b.stems_ready else None
         if sb is not None and abs(cur_rate - 1.0) > 0.004 and k > 1:
@@ -2285,10 +2285,15 @@ class Player:
                     tmp[:nb] = arr[pos0:end_b]
                 return tmp[i0] * (1.0 - frac) + tmp[i0 + 1] * frac
 
-            # Vocals are guaranteed silent (vb == 0) before t = 0.66; only beat-match
-            # rhythm/backing stems here so vocals never stretch or click.
+            # NEVER stretch bass or vocals — only beat-match drums + other (instruments).
+            # Bass stays untouched at 1.0x and enters cleanly after cur_rate relaxes to 1.0x.
+            end_b_1x = min(pos0 + k, b.num_samples)
+            nb_1x = max(0, end_b_1x - pos0)
+            bass_1x = np.zeros((k, 2), dtype=np.float32)
+            if nb_1x > 0:
+                bass_1x[:nb_1x] = sb["bass"][pos0:end_b_1x]
             mix_b = (
-                _resamp(sb["bass"]) * bb
+                bass_1x * bb
                 + _resamp(sb["drums"]) * drums_b
                 + _resamp(sb["other"]) * other_b
             )
@@ -2297,10 +2302,10 @@ class Player:
             mix_b = self._render(b, int(round(self.pos_b)), k, vb, bb, drums_b, other_b)
             self.pos_b += k
 
-        # Warm incoming low-pass opening during DJ_FILTER entry (first 38% of filter mix)
-        if self._mix_is_filter_style and t_mid < 0.42 and k > 0:
-            open_frac = min(1.0, max(0.0, t_mid / 0.42))
-            alpha_in = float(np.clip(0.06 + 0.75 * open_frac, 0.06, 0.85))
+        # Warm incoming low-pass opening during DJ_FILTER entry (or non-stem fallback) so it never sounds like a flat fade
+        if (self._mix_is_filter_style or sb is None) and t_mid < 0.55 and k > 0:
+            open_frac = min(1.0, max(0.0, t_mid / 0.55))
+            alpha_in = float(np.clip(0.03 + 0.87 * (open_frac ** 1.4), 0.03, 0.90))
             st_in = self._mix_lpf_state
             one_m_in = 1.0 - alpha_in
             zi_in = (one_m_in * st_in)[None, :].astype(np.float32, copy=False)
