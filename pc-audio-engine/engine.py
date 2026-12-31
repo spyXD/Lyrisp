@@ -1307,6 +1307,89 @@ class Track:
         return len(self.mix)
 
 
+class _WsolaKeyLock:
+    """
+    Real-time stateful WSOLA (Waveform Similarity Overlap-Add) time-scaler
+    for Master Tempo / Key Lock: changes playback tempo (`rate`) without
+    altering pitch or timbre (eliminating the chipmunk effect).
+    """
+
+    WIN = 1200      # ~27.2 ms at 44.1 kHz
+    HOP = 600       # 50% overlap (exact COLA Hann window)
+    DELTA = 260     # +/- 5.9 ms similarity search radius
+    CORR = 256      # cross-correlation window length
+
+    def __init__(self) -> None:
+        n = np.arange(self.WIN, dtype=np.float32)
+        self._win = (0.5 * (1.0 - np.cos(2.0 * np.pi * n / self.WIN)))[:, None]
+        self._out_buf = np.zeros((0, 2), dtype=np.float32)
+        self._ola_tail = np.zeros((self.HOP, 2), dtype=np.float32)
+        self._in_pos: float = 0.0
+        self._initialized: bool = False
+
+    def reset(self) -> None:
+        self._out_buf = np.zeros((0, 2), dtype=np.float32)
+        self._ola_tail.fill(0.0)
+        self._in_pos = 0.0
+        self._initialized = False
+
+    @staticmethod
+    def _slice_pad(arr: np.ndarray, start: int, length: int) -> np.ndarray:
+        n_tot = len(arr)
+        if start >= 0 and start + length <= n_tot:
+            return arr[start : start + length]
+        out = np.zeros((length, 2), dtype=np.float32)
+        s0 = max(0, start)
+        s1 = min(n_tot, start + length)
+        if s1 > s0:
+            d0 = s0 - start
+            out[d0 : d0 + (s1 - s0)] = arr[s0:s1]
+        return out
+
+    def process(self, arr: np.ndarray, pos_b: int, k: int, rate: float) -> np.ndarray:
+        if k <= 0:
+            return np.zeros((0, 2), dtype=np.float32)
+        if not self._initialized or abs(self._in_pos - pos_b) > self.WIN * 3:
+            self._out_buf = np.zeros((0, 2), dtype=np.float32)
+            head = self._slice_pad(arr, pos_b, self.HOP)
+            self._ola_tail = head * self._win[self.HOP :]
+            self._in_pos = float(pos_b)
+            self._initialized = True
+
+        chunks = [self._out_buf] if len(self._out_buf) > 0 else []
+        avail = len(self._out_buf)
+        n_tot = len(arr)
+
+        while avail < k:
+            t_pos = int(round(self._in_pos))
+            best_d = 0
+            if self.DELTA > 0 and t_pos - self.DELTA >= 0 and t_pos + self.DELTA + self.CORR <= n_tot:
+                ref = self._ola_tail[: self.CORR].mean(axis=1)
+                cand_slice = arr[t_pos - self.DELTA : t_pos + self.DELTA + self.CORR]
+                cand = cand_slice.mean(axis=1)
+                if float(np.max(np.abs(ref))) > 1e-5:
+                    corr = np.correlate(cand, ref, mode="valid")
+                    c2 = cand * cand
+                    csum = np.empty(len(c2) + 1, dtype=np.float32)
+                    csum[0] = 0.0
+                    np.cumsum(c2, out=csum[1:])
+                    win_e = csum[self.CORR :] - csum[: -self.CORR]
+                    norm_corr = corr / np.sqrt(np.maximum(win_e, 1e-7))
+                    best_d = int(np.argmax(norm_corr)) - self.DELTA
+
+            grain = self._slice_pad(arr, t_pos + best_d, self.WIN) * self._win
+            hop_out = self._ola_tail + grain[: self.HOP]
+            self._ola_tail = grain[self.HOP :].copy()
+            chunks.append(hop_out)
+            avail += self.HOP
+            self._in_pos += self.HOP * rate
+
+        merged = np.vstack(chunks) if len(chunks) > 1 else chunks[0]
+        out = np.ascontiguousarray(merged[:k], dtype=np.float32)
+        self._out_buf = merged[k:].copy()
+        return out
+
+
 class Player:
     def __init__(self, sep: StemSeparator, cue_detr: CueDetrDetector) -> None:
         self.sep = sep
@@ -1363,6 +1446,8 @@ class Player:
         self._mix_hpf_state = np.zeros(2, dtype=np.float32)
         self._mix_lpf_state = np.zeros(2, dtype=np.float32)
         self._mix_is_filter_style = False
+        self._wsola_drums = _WsolaKeyLock()
+        self._wsola_other = _WsolaKeyLock()
 
         self.output_device_id: Optional[int] = None
         self.stream_samplerate: int = SAMPLE_RATE
@@ -2063,6 +2148,8 @@ class Player:
         self._mix_is_filter_style = not can_beatmatch
         self._mix_hpf_state.fill(0.0)
         self._mix_lpf_state.fill(0.0)
+        self._wsola_drums.reset()
+        self._wsola_other.reset()
         self.pos_b = self._compute_downbeat_aligned_pos_b(a, b, self.pos_a, fallback_cue)
         remaining_a = max(1, a.num_samples - self.pos_a)
         remaining_b = max(1, int(max(1.0, b.num_samples - self.pos_b)))
@@ -2112,6 +2199,8 @@ class Player:
             self.ended_id = None
             self._eof_wait_since = 0.0
             self.mixing, self.mix_progress = False, 0
+            self._wsola_drums.reset()
+            self._wsola_other.reset()
             self._active_mix_meta = None
             self.source_quality = t.source_quality
             self.is_playing = True
@@ -2134,6 +2223,8 @@ class Player:
                 self.ended_id = None
                 self._eof_wait_since = 0.0
                 self.mixing, self.mix_progress, self.mix_rate_b = False, 0, 1.0
+                self._wsola_drums.reset()
+                self._wsola_other.reset()
                 self._active_mix_meta = None
                 self.source_quality = t.source_quality
                 self.is_playing = True
@@ -2204,6 +2295,8 @@ class Player:
         self.ended_id = None
         self._eof_wait_since = 0.0
         self.mixing, self.mix_progress, self.mix_rate_b = False, 0, 1.0
+        self._wsola_drums.reset()
+        self._wsola_other.reset()
         if was_mixing:
             self.mix_completed_seq += 1
             self.last_completed_mix = self._active_mix_meta
@@ -2272,30 +2365,19 @@ class Player:
         sb = b.stems if b.stems_ready else None
         if sb is not None and abs(cur_rate - 1.0) > 0.004 and k > 1:
             pos0 = int(self.pos_b)
-            src_len = max(2, int(k * cur_rate) + 2)
-            idx = np.linspace(0, src_len - 2, k, dtype=np.float32)
-            i0 = idx.astype(np.int32)
-            frac = (idx - i0)[:, None]
-            end_b = min(pos0 + src_len, b.num_samples)
-            nb = max(0, end_b - pos0)
-
-            def _resamp(arr: np.ndarray) -> np.ndarray:
-                tmp = np.zeros((src_len, 2), dtype=np.float32)
-                if nb > 0:
-                    tmp[:nb] = arr[pos0:end_b]
-                return tmp[i0] * (1.0 - frac) + tmp[i0 + 1] * frac
-
-            # NEVER stretch bass or vocals — only beat-match drums + other (instruments).
-            # Bass stays untouched at 1.0x and enters cleanly after cur_rate relaxes to 1.0x.
+            # Key Lock (WSOLA Master Tempo): beat-match drums + other without pitch/timbre shift.
+            # NEVER stretch bass or vocals — bass stays untouched at 1.0x until Bass Drop.
             end_b_1x = min(pos0 + k, b.num_samples)
             nb_1x = max(0, end_b_1x - pos0)
             bass_1x = np.zeros((k, 2), dtype=np.float32)
             if nb_1x > 0:
                 bass_1x[:nb_1x] = sb["bass"][pos0:end_b_1x]
+            drums_kl = self._wsola_drums.process(sb["drums"], pos0, k, cur_rate)
+            other_kl = self._wsola_other.process(sb["other"], pos0, k, cur_rate)
             mix_b = (
                 bass_1x * bb
-                + _resamp(sb["drums"]) * drums_b
-                + _resamp(sb["other"]) * other_b
+                + drums_kl * drums_b
+                + other_kl * other_b
             )
             self.pos_b += k * cur_rate
         else:
